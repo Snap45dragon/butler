@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
@@ -114,8 +116,14 @@ type Session struct {
 	audioMu, videoMu sync.Mutex
 	audioRe, videoRe rebaser
 
-	connected, done         chan struct{}
-	connectedOnce, doneOnce sync.Once
+	connected, done                    chan struct{}
+	connectedOnce, doneOnce, closeOnce sync.Once
+
+	// What the browser reported, for the logs: picture-loss requests mean
+	// it saw broken video; NACKed packets were lost on the way to it (and
+	// resent from the NACK buffer).
+	plis, nacked atomic.Int64
+	lastPLILog   atomic.Int64 // unix nanos, to log PLIs at most every few seconds
 }
 
 // NewSession answers the browser's offer. The offer must already contain
@@ -204,9 +212,10 @@ func (s *Session) readTalk(tr *webrtc.TrackRemote, onTalk func([]byte)) {
 }
 
 // readRTCP drains the browser's RTCP for one track. Reading is required for
-// the interceptors (NACK replies) to see it. Picture-loss requests are only
-// logged: whether the door honours a keyframe request is unknown, and it
-// sends one every ~2 s anyway (docs/kv8413-findings.md §2.5).
+// the interceptors (NACK replies) to see it. Picture-loss requests can't be
+// passed on: the door ignores RTCP PLI/FIR and SIP INFO keyframe requests and
+// sends a keyframe on its own schedule (docs/kv8413-findings.md §2.5), so
+// they are counted and logged.
 func (s *Session) readRTCP(sender *webrtc.RTPSender, kind webrtc.RTPCodecType) {
 	for {
 		pkts, _, err := sender.ReadRTCP()
@@ -214,8 +223,18 @@ func (s *Session) readRTCP(sender *webrtc.RTPSender, kind webrtc.RTPCodecType) {
 			return
 		}
 		for _, p := range pkts {
-			if _, ok := p.(*rtcp.PictureLossIndication); ok {
-				s.log.Debug("browser asked for a keyframe", "kind", kind.String())
+			switch p := p.(type) {
+			case *rtcp.PictureLossIndication:
+				s.plis.Add(1)
+				now := time.Now().UnixNano()
+				if last := s.lastPLILog.Load(); now-last > int64(5*time.Second) && s.lastPLILog.CompareAndSwap(last, now) {
+					s.log.Info("browser lost video frames; the picture recovers at the door's next keyframe",
+						"kind", kind.String(), "picture_loss_reports", s.plis.Load())
+				}
+			case *rtcp.TransportLayerNack:
+				for _, pair := range p.Nacks {
+					s.nacked.Add(int64(len(pair.PacketList())))
+				}
 			}
 		}
 	}
@@ -235,7 +254,10 @@ func (s *Session) WriteStationAudio(raw []byte) error {
 	}
 	s.audioMu.Lock()
 	defer s.audioMu.Unlock()
-	p.SequenceNumber, p.Timestamp = s.audioRe.next(p.SequenceNumber, p.Timestamp)
+	var ok bool
+	if p.SequenceNumber, p.Timestamp, ok = s.audioRe.next(p.SequenceNumber, p.Timestamp); !ok {
+		return nil // duplicate or late: dropped
+	}
 	p.Padding, p.PaddingSize, p.CSRC, p.Extension, p.Extensions = false, 0, nil, false, nil
 	if err := s.audio.WriteRTP(&p); err != nil {
 		return fmt.Errorf("send audio: %w", err)
@@ -252,7 +274,10 @@ func (s *Session) WriteStationVideo(raw []byte) error {
 	}
 	s.videoMu.Lock()
 	defer s.videoMu.Unlock()
-	seq, ts := s.videoRe.next(p.SequenceNumber, p.Timestamp)
+	seq, ts, ok := s.videoRe.next(p.SequenceNumber, p.Timestamp)
+	if !ok {
+		return nil // duplicate or late: dropped
+	}
 	for i, out := range splitH264(&p, maxVideoPayload) {
 		if i > 0 {
 			seq = s.videoRe.extra()
@@ -275,6 +300,10 @@ func (s *Session) Done() <-chan struct{} { return s.done }
 func (s *Session) Close() error {
 	err := s.pc.Close()
 	s.doneOnce.Do(func() { close(s.done) })
+	s.closeOnce.Do(func() {
+		s.log.Info("browser session closed",
+			"picture_loss_reports", s.plis.Load(), "packets_resent_on_request", s.nacked.Load())
+	})
 	if err != nil {
 		return fmt.Errorf("close peer connection: %w", err)
 	}

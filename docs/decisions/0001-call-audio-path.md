@@ -1,5 +1,10 @@
 # 0001: Call audio path (SIP media vs go2rtc)
 
+> **Implemented (2026-11-07)** in `internal/door` (SIP, attributes copied, direct BYE)
+> and `internal/bridge` (WebRTC relay). The probe, its scenarios and the Asterisk kit
+> mentioned below were removed once every question was answered; they are in git history
+> at commit `eeee6e3`. Their notes moved to [`docs/archive/`](../archive/README.md).
+
 Status: **decided (2026-11-07): Option B in private SIP mode, for audio and video.**
 The Go service stays registered to the station's private SIP server, answers with the
 station's session attributes copied, and bridges the call's SIP media (PCMU audio,
@@ -80,8 +85,8 @@ audio: is the visitor intelligible?).
 
 ## Update (2026-10-25, after sessions 7 and 8 and research)
 
-In the station's private-SIP mode our talk direction is silent (see `sip-findings.md`).
-Research (`docs/research/2026-10-25-sip-talk-audio.md`) shows two-way SIP audio is proven
+In the station's private-SIP mode our talk direction is silent (see `docs/archive/sip-findings.md`).
+Research (`docs/archive/research/2026-10-25-sip-talk-audio.md`) shows two-way SIP audio is proven
 with the station in **standard SIP / "VoIP Gateway" mode**, registering to our server.
 Option B stays, but **the SIP topology is under review**: the proposal is to switch to
 VoIP Gateway mode. Pending the user's decision.

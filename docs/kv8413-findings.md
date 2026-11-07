@@ -236,6 +236,19 @@ What was tested (a listener at the door judged each call; button 1):
   Baseline profile (the SPS says `42 00 …` although the SDP says `42801F`), with a
   **keyframe every 2 s**. RTP packets are at most **1400 bytes** (FU-A fragments), which
   is larger than WebRTC's usual ~1200-byte payload, so a WebRTC relay must split them.
+- **Keyframes come only on the door's schedule ✅.** The door ignores RTCP PLI and FIR
+  (sent to its video RTP port and port+1) and SIP INFO `picture_fast_update` (RFC 5168,
+  which it acknowledges with `200 OK`): keyframes stayed on their 2 s cadence. So a lost
+  video packet breaks the picture until the next keyframe, up to 2 s. The interval is
+  set under **Video/Audio → Video → I-frame interval** (in frames; 50 at 25 fps = 2 s);
+  a smaller value shortens those freezes at some cost in bitrate.
+- **Duplicates and loss on Wi-Fi ✅.** The door doesn't retransmit. Over a host's Wi-Fi,
+  a 90 s live-view stream (the indoor → door dial in 2.8) arrived with **0 lost but 23
+  duplicated packets** (about one every 4 s, none reordered). A relay that renumbers
+  packets must drop duplicates: treating one as new data corrupts the frame and freezes
+  the picture until the next keyframe, which looks like choppy video. Recorded calls also
+  missed 1 to 3 frames per ~18 s call. RTSP over TCP (as Frigate uses) sees neither.
+  With duplicates dropped, relayed call video was smooth over the same Wi-Fi.
 - **Relaying to WebRTC works ✅:** forwarding the door's PCMU and H.264 packets unchanged
   (only renumbered, with oversized video packets split into smaller FU-A fragments) to a
   browser gave two-way audio and live video in Chrome. No transcoding is needed.
