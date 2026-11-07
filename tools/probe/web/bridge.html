@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door bridge test</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; background: #111; color: #eee; }
+  video { width: 100%; max-width: 960px; background: #000; display: block; }
+  button { font-size: 1.2rem; padding: 0.6rem 1.4rem; margin: 12px 0; }
+  #status { font-weight: 600; }
+  pre { font-size: 0.85rem; color: #9c9; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Door bridge test</h1>
+<p>Press Connect, allow the microphone, then press a doorbell button. The probe answers after <code>-answer-after</code>.</p>
+<button id="connect" type="button">Connect</button>
+<p id="status">Not connected</p>
+<video id="door" autoplay playsinline></video>
+<pre id="stats"></pre>
+<script src="bridge.js"></script>
+</body>
+</html>

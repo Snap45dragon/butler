@@ -1,0 +1,26 @@
+# Secrets: never commit
+deploy/sip-test/pjsip.conf
+secrets*.yaml
+*.secret
+.env
+.env.*
+service-account*.json
+google-services.json
+
+# Local data
+*.db
+*.db-journal
+/data/
+
+# Raw probe traces stay local until reviewed; commit only redacted, curated copies.
+docs/captures/*.log
+# Recordings contain visitors' voices.
+docs/captures/*.wav
+
+# Build output
+/bin/
+/probe
+
+# Not part of the project
+.DS_Store
+.aw_docs/
