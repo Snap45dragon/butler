@@ -16,8 +16,8 @@ import (
 // SelfSignedCert makes a throwaway certificate for the given IPs (and
 // localhost) so a phone's browser treats the page as secure, after you accept
 // the warning, and allows the microphone. It lives only in memory, so the
-// warning comes back after each restart; a real certificate comes with
-// remote access (Phase 4).
+// warning comes back after each restart. It is for development: notifications
+// and installing the page as an app need a real certificate (LoadCertFiles).
 func SelfSignedCert(ips ...string) (tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

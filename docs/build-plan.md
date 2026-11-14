@@ -1,7 +1,8 @@
 # Butler: build plan
 
 A standalone video doorbell for a Hikvision KV8413 villa door station: a Go service, a web
-call page, and later a thin Android app. No Home Assistant, Frigate or go2rtc.
+call page installed as a web app (PWA) with push alerts, and a native Android app only
+if alerts prove not enough. No Home Assistant, Frigate or go2rtc.
 
 This plan replaces the original brief (in git history at commit `eeee6e3`). The original
 was written before the door had been tested and planned around unknowns. Phase 0
@@ -34,7 +35,7 @@ it, so it must be trivially simple.
 ## 3. Architecture
 
 ```
-door station ──SIP + RTP──▶ internal/door ──events, media──▶ internal/call ◀──▶ internal/web ◀──HTTPS──▶ browser / Android WebView
+door station ──SIP + RTP──▶ internal/door ──events, media──▶ internal/call ◀──▶ internal/web ◀──HTTPS──▶ browser / installed web app
                                                                 │                    │
                                                                 └── internal/bridge (WebRTC, one session per browser) ◀──UDP──┘
 ```
@@ -47,8 +48,8 @@ door station ──SIP + RTP──▶ internal/door ──events, media──▶
 | `internal/web` | Call page, token check, live call status (Server-Sent Events), answer / hang-up API, WebRTC offer |
 | `cmd/butler` | Configuration and wiring |
 
-Later: `internal/store` (SQLite), `internal/notify` (FCM), `internal/unlock`
-(Yale via ESPHome), `internal/isapi` (snapshot).
+Later: `internal/push` (Web Push), `internal/unlock` (Yale via ESPHome),
+`internal/isapi` (snapshot), `internal/store` (SQLite) once call history needs it.
 
 ## 4. Phases
 
@@ -61,13 +62,18 @@ Later: `internal/store` (SQLite), `internal/notify` (FCM), `internal/unlock`
   fixing duplicate-packet handling). Still to confirm explicitly: hang-up from the door
   and the missed-call notice.
 
-**Phase 2: Android app and notifications**
-- Thin Kotlin app: FCM high-priority data message → Telecom self-managed incoming call →
-  full-screen WebView of the call page. Pairing by QR, no logins.
-- Go: `internal/notify` (FCM), `internal/store` (people, devices, button mapping, call
-  history), per-person tokens, missed-call notification with an ISAPI snapshot.
-- Done when: three real phones ring (locked, app killed), one answers, the others stop
-  within ~2 s, and a missed call shows a snapshot.
+**Phase 2: doorbell alerts with an installable web app** (detailed plan:
+[phase-2-plan.md](phase-2-plan.md), changed 2026-11-14 from a native app)
+- A real certificate (Let's Encrypt DNS-01 on your domain). Service workers, and so push
+  and install, refuse self-signed certificates.
+- The call page becomes an installable web app: manifest, service worker, one-tap
+  Answer.
+- `internal/push` sends Web Push itself (VAPID, standard library only, no Firebase):
+  "someone at the door" repeated while ringing, then "answered by …" or "missed".
+- Done when: two or three Android phones (locked, browser closed) get the alert within
+  ~5 s, one answers from it, and the others show who answered.
+- The native Android app ([android-app-plan.md](android-app-plan.md)) waits until a
+  notification proves too easy to miss.
 
 **Phase 3: unlock**
 - `Unlocker` interface; Home Assistant REST fallback first, then native Yale BLE through
@@ -76,8 +82,11 @@ Later: `internal/store` (SQLite), `internal/notify` (FCM), `internal/unlock`
 - Done when: unlock from the call page works in under ~5 s and fails safely.
 
 **Phase 4: remote access and hardening**
-- HTTPS with a real certificate (split DNS on the LAN), Cloudflare Tunnel for signalling,
-  TURN for media off the home network, health alerts, backups, install docs.
+- Answering away from home. The home connection is behind CGNAT (no public IP, no port
+  forwarding), so it needs an outbound tunnel for signalling (Cloudflare Tunnel or
+  Tailscale) and a TURN relay outside the house for media. Also health alerts, backups
+  and install docs. (The real certificate moved to
+  Phase 2.)
 
 ## 5. Call rules
 
@@ -93,14 +102,18 @@ Later: `internal/store` (SQLite), `internal/notify` (FCM), `internal/unlock`
 - Door media is accepted only from the door's IP and only during an answered call. The
   microphone is only ever sent to the door's IP.
 - Phase 1: one shared web token (`BUTLER_WEB_TOKEN`, or generated and printed at start).
-  Phase 2: per-person tokens bound to devices.
-- HTTPS for anything beyond `localhost` (the microphone needs it). Secrets come from the
-  environment, never from git or logs.
+  Phase 2 keeps it. Per-phone tokens come when there is a reason (for example, remote
+  access in Phase 4).
+- HTTPS for anything beyond `localhost` (the microphone needs it), with a real
+  certificate from Phase 2. Secrets come from the environment or 0600 files, never from
+  git or logs.
 
 ## 7. Deployment (Proxmox)
 
-One static Go binary (the web page is embedded) in a VM or LXC with host networking, a
-DHCP reservation, and a persistent directory for SQLite from Phase 2.
+Guide: [deploy.md](deploy.md). One static Go binary (the web page is embedded) in a
+Debian LXC container on the LAN bridge, run by systemd as its own user on port 443, a
+DHCP reservation (the hostname points at it), a persistent data directory (VAPID key, push
+subscriptions) and the certificate files renewed by `lego` on a timer.
 
 ## 8. Working agreements
 
@@ -109,4 +122,4 @@ DHCP reservation, and a persistent directory for SQLite from Phase 2.
 - Don't guess device behaviour: anything not in `kv8413-findings.md` is tested first.
 - Verify library versions, APIs and licences before depending on them.
 - Never log or commit secrets.
-- Keep Android code minimal; keep logic in Go.
+- Keep logic in Go; the web app stays plain JS with no build step.

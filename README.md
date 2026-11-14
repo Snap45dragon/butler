@@ -16,14 +16,15 @@ go run ./cmd/butler -door 192.0.2.204:5065 -local-ip <this-machine-lan-ip>
 Open the link it prints, press **Start** and allow the microphone. Press a doorbell
 button: the page rings; press **Answer** to talk, **Hang up** to end.
 
-On a phone, the microphone needs HTTPS. Serve on the network with a self-signed
-certificate and accept the browser's warning once per start:
+On a phone, the microphone needs HTTPS. For development, `-tls` serves a self-signed
+certificate; accept the browser's warning once per start:
 
 ```bash
 go run ./cmd/butler -door 192.0.2.204:5065 -local-ip <this-machine-lan-ip> -listen :8443 -tls
 ```
 
-Set `BUTLER_WEB_TOKEN` to keep the same link across restarts (any long random string).
+Set `BUTLER_WEB_TOKEN` to keep the same link across restarts (any long random string);
+the link in the log then shows `$BUTLER_WEB_TOKEN` instead of the token.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
@@ -32,9 +33,17 @@ Set `BUTLER_WEB_TOKEN` to keep the same link across restarts (any long random st
 | `-sip-port` | 5060 | Local SIP UDP port |
 | `-media-port` | 40000 | Local RTP port for audio; video uses +2 |
 | `-listen` | `127.0.0.1:8080` | Call page address |
-| `-tls` | off | HTTPS with a self-signed certificate |
+| `-tls-cert`, `-tls-key` | none | HTTPS with a real certificate and its key (PEM files); a renewal is picked up within 30 s |
+| `-tls` | off | HTTPS with a self-signed certificate (development) |
 | `-trace` | off | Log every raw SIP message |
 | `-debug` | off | Verbose logging |
+
+## Deploy
+
+butler runs on the Proxmox server as a systemd service at
+`https://butler.example.com/`, with a Let's Encrypt certificate that renews itself.
+That real certificate is what lets phones install the page as an app and get
+notifications. See [docs/deploy.md](docs/deploy.md) and the files in `deploy/`.
 
 ## Choppy video
 

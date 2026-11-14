@@ -38,6 +38,8 @@ type options struct {
 	mediaPort int
 	listen    string
 	tls       bool
+	tlsCert   string
+	tlsKey    string
 	trace     bool
 	debug     bool
 }
@@ -50,7 +52,9 @@ func parseFlags(args []string) (options, error) {
 	fs.IntVar(&o.sipPort, "sip-port", 5060, "local SIP UDP port")
 	fs.IntVar(&o.mediaPort, "media-port", 40000, "local RTP port for audio; video uses the port 2 above")
 	fs.StringVar(&o.listen, "listen", "127.0.0.1:8080", "address for the call page; use :8443 with -tls for phones")
-	fs.BoolVar(&o.tls, "tls", false, "serve HTTPS with a self-signed certificate (phones need HTTPS for the microphone)")
+	fs.BoolVar(&o.tls, "tls", false, "serve HTTPS with a self-signed certificate (for development; phones need HTTPS for the microphone)")
+	fs.StringVar(&o.tlsCert, "tls-cert", "", "serve HTTPS with this certificate file (PEM, full chain), reloaded when it is renewed")
+	fs.StringVar(&o.tlsKey, "tls-key", "", "the private key file for -tls-cert (PEM, mode 600)")
 	fs.BoolVar(&o.trace, "trace", false, "log every raw SIP message (for diagnosing the door)")
 	fs.BoolVar(&o.debug, "debug", false, "verbose logging")
 	if err := fs.Parse(args); err != nil {
@@ -64,6 +68,14 @@ func parseFlags(args []string) (options, error) {
 	}
 	if _, _, err := net.SplitHostPort(o.listen); err != nil {
 		return o, fmt.Errorf("-listen must be host:port: %w", err)
+	}
+	switch {
+	case o.tlsCert != "" && o.tlsKey == "":
+		return o, fmt.Errorf("-tls-cert needs -tls-key")
+	case o.tlsKey != "" && o.tlsCert == "":
+		return o, fmt.Errorf("-tls-key needs -tls-cert")
+	case o.tls && o.tlsCert != "":
+		return o, fmt.Errorf("use either -tls (self-signed) or -tls-cert and -tls-key, not both")
 	}
 	return o, nil
 }
@@ -91,8 +103,11 @@ func run(ctx context.Context, args []string) error {
 		door.SetTrace(os.Stderr)
 	}
 
-	token := os.Getenv(tokenEnv)
+	// A token from the environment stays out of the log: the link shows the
+	// variable's name instead.
+	token, tokenHint := os.Getenv(tokenEnv), "$"+tokenEnv
 	if token == "" {
+		tokenHint = ""
 		if token, err = web.NewToken(); err != nil {
 			return err
 		}
@@ -120,7 +135,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	srv, err := web.New(web.Config{
-		Calls: calls, Token: token, Log: log.With("part", "web"),
+		Calls: calls, Token: token, TokenHint: tokenHint, Log: log.With("part", "web"),
 		NewSession: func(ctx context.Context, offer webrtc.SessionDescription, onTalk func([]byte)) (web.Session, webrtc.SessionDescription, error) {
 			s, answer, err := br.NewSession(ctx, offer, onTalk)
 			if err != nil {
@@ -132,13 +147,27 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", tokenEnv, err)
 	}
-	var cert *tls.Certificate
-	if o.tls {
+	// HTTPS: a real certificate from files, or a self-signed one for
+	// development. The link then uses the certificate's name, which is what
+	// the browser checks.
+	var getCert web.GetCertFunc
+	linkHost := o.localIP
+	switch {
+	case o.tlsCert != "":
+		files, err := web.LoadCertFiles(o.tlsCert, o.tlsKey, log.With("part", "tls"))
+		if err != nil {
+			return err
+		}
+		getCert = files.GetCertificate
+		if host := files.Host(); host != "" {
+			linkHost = host
+		}
+	case o.tls:
 		c, err := web.SelfSignedCert(o.localIP)
 		if err != nil {
 			return err
 		}
-		cert = &c
+		getCert = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &c, nil }
 	}
 
 	// Run the door and the web server; if either stops, stop both.
@@ -148,7 +177,7 @@ func run(ctx context.Context, args []string) error {
 	errs := make(chan error, 2)
 	for _, f := range []func() error{
 		func() error { return d.Run(ctx) },
-		func() error { return srv.Serve(ctx, o.listen, cert, o.localIP) },
+		func() error { return srv.Serve(ctx, o.listen, getCert, linkHost) },
 	} {
 		wg.Go(func() {
 			if err := f(); err != nil {

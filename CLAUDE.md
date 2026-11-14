@@ -1,8 +1,9 @@
 # Butler: doorbell system
 
 Standalone video doorbell for a Hikvision KV8413 villa door station: a Go service with
-an embedded call page, and later a thin Kotlin Android app. The plan is
-`docs/build-plan.md`; the device reference is `docs/kv8413-findings.md`.
+an embedded call page that becomes an installable web app (PWA) with push alerts in
+Phase 2. The plan is `docs/build-plan.md`; the device reference is
+`docs/kv8413-findings.md`.
 
 ## Layout
 
@@ -16,7 +17,7 @@ an embedded call page, and later a thin Kotlin Android app. The plan is
 - `internal/call`: one call at a time; first answer wins; routes media to the holder.
 - `internal/web`: call page (`static/`, plain JS, no build step), token → cookie login,
   Server-Sent Events for state, answer/hang-up API.
-- `internal/isapi`: digest-auth ISAPI client, kept for the Phase 2 missed-call snapshot.
+- `internal/isapi`: digest-auth ISAPI client, kept for the missed-visitor snapshot.
 
 ## Working agreements
 
@@ -27,7 +28,8 @@ an embedded call page, and later a thin Kotlin Android app. The plan is
   the door (or in the `kv8413-sip-lab` sibling project) before code relies on it.
 - Verify library versions, APIs and licences before depending on them.
 - Never log or commit secrets.
-- Keep Android code minimal and in a single module. Keep business logic in Go.
+- Keep business logic in Go. The web app stays plain JS with no build step. A native
+  Android app is deferred (`docs/android-app-plan.md`).
 - Keep the door, notifier and unlocker behind interfaces so they can be faked in tests.
 - The user asked not to use the ghl-ai or aw workflows for this project.
 
@@ -50,5 +52,15 @@ an embedded call page, and later a thin Kotlin Android app. The plan is
   bridge's renumbering, freezing video. Fixed, and confirmed at the door the same day:
   video smooth over the Mac's Wi-Fi. Added per-call loss logging (door
   side) and PLI/NACK logging (browser side) to locate the remaining loss.
+- Phase 1 committed as `7349d52`. Decided 2026-11-07 to stay with Go (not rewrite in
+  JavaScript/TypeScript).
+- Phase 2 changed on 2026-11-14 from a native Android app to an installable web app
+  with Web Push (`docs/phase-2-plan.md`). It needs a real certificate, because service
+  workers refuse self-signed ones. The name is `butler.example.com` (Cloudflare
+  DNS, A record to the LAN IP); the home internet is behind CGNAT, which is fine for
+  DNS-01. butler runs on the Proxmox server (a Debian container), not the Mac:
+  `docs/deploy.md` and `deploy/` (build.sh on the Mac, install.sh on the server, systemd
+  units, lego deploy hook). Slice 2.1's butler side (`-tls-cert`/`-tls-key` with hot
+  reload) is done.
 - Dependencies verified: `github.com/emiago/sipgo` v1.6.0 (BSD-2-Clause),
   `github.com/pion/webrtc/v4` v4.2.25 (MIT), `github.com/icholy/digest` v1.1.0 (MIT).

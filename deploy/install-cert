@@ -1,0 +1,17 @@
+#!/bin/sh
+# install-cert is lego's deploy hook: after lego gets or renews the
+# certificate, it copies it where butler can read it. lego passes the file
+# paths in LEGO_HOOK_CERT_PATH and LEGO_HOOK_CERT_KEY_PATH.
+#
+# The key is root:butler, mode 640: butler can read it but not change it.
+# Each file is written next to its final name and then renamed into place, so
+# butler never reads a half-written file. (It may briefly see the new key with
+# the old certificate; it then keeps the old pair and retries 30 s later.)
+set -eu
+
+dest=/etc/butler/tls
+install -m 0644 -o root -g butler "$LEGO_HOOK_CERT_PATH" "$dest/cert.pem.new"
+install -m 0640 -o root -g butler "$LEGO_HOOK_CERT_KEY_PATH" "$dest/key.pem.new"
+mv -f "$dest/key.pem.new" "$dest/key.pem"
+mv -f "$dest/cert.pem.new" "$dest/cert.pem"
+echo "install-cert: installed the certificate for butler in $dest"

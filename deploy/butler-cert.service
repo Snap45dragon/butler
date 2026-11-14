@@ -1,0 +1,21 @@
+# Gets or renews butler's certificate with lego (Let's Encrypt, DNS-01 through
+# Cloudflare). It renews only when due; the deploy hook then hands the new
+# files to butler, which picks them up within 30 s. Started by
+# butler-cert.timer. Runs as root because it reads the Cloudflare token, which
+# butler itself never sees.
+[Unit]
+Description=Renew butler's TLS certificate
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/butler/butler.env
+ExecStart=/usr/local/bin/lego run --path /var/lib/lego --env-file /etc/butler/cloudflare.env --dns cloudflare --domains ${BUTLER_HOST} --deploy-hook /usr/local/lib/butler/install-cert
+TimeoutStartSec=15min
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lego /etc/butler/tls
+ProtectHome=yes
+PrivateTmp=yes

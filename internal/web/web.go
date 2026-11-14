@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,7 +62,10 @@ type Config struct {
 	NewSession NewSessionFunc
 	// Token is the shared secret in the link printed at start-up. Phase 1
 	// has one token for the household; per-person tokens come with the app.
-	Token      string
+	Token string
+	// TokenHint, if set, stands in for the token in the start-up link, so a
+	// token kept in a settings file doesn't also sit in the server's logs.
+	TokenHint  string
 	MaxClients int // open call pages at once; default 8
 	Log        *slog.Logger
 }
@@ -408,10 +412,41 @@ func newID() (string, error) {
 // NewToken returns a random token for the start-up link.
 func NewToken() (string, error) { return newID() }
 
-// Serve listens on addr until ctx ends. With cert it serves HTTPS, which a
+// linkHostFor picks the host for the start-up link. A host name (from the
+// certificate) always wins: it is what the browser checks the certificate
+// against. Otherwise the listening address is used, unless it is all
+// interfaces, in which case linkHost (the LAN IP) is.
+func linkHostFor(listenHost, linkHost string) string {
+	if net.ParseIP(linkHost) == nil && linkHost != "" {
+		return linkHost
+	}
+	if ip := net.ParseIP(listenHost); ip == nil || ip.IsUnspecified() {
+		return linkHost
+	}
+	return listenHost
+}
+
+// startLink is the link printed at start-up, without the port when it is
+// the scheme's default (https://butler.example.com/, not :443).
+func startLink(scheme, host, port, token string) string {
+	addr := net.JoinHostPort(host, port)
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		addr = host
+		if strings.Contains(host, ":") {
+			addr = "[" + host + "]" // IPv6
+		}
+	}
+	return fmt.Sprintf("%s://%s/?t=%s", scheme, addr, token)
+}
+
+// GetCertFunc returns the certificate for a TLS handshake, as in
+// tls.Config.GetCertificate.
+type GetCertFunc func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+
+// Serve listens on addr until ctx ends. With getCert it serves HTTPS, which a
 // phone's browser needs before it allows the microphone. It logs the link
-// to open, token included.
-func (s *Server) Serve(ctx context.Context, addr string, cert *tls.Certificate, linkHost string) error {
+// to open, token included: on linkHost when addr has no specific host.
+func (s *Server) Serve(ctx context.Context, addr string, getCert GetCertFunc, linkHost string) error {
 	hs := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -426,21 +461,23 @@ func (s *Server) Serve(ctx context.Context, addr string, cert *tls.Certificate, 
 		return fmt.Errorf("web listen: %w", err)
 	}
 	scheme := "http"
-	if cert != nil {
-		hs.TLSConfig = &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS12}
+	if getCert != nil {
+		hs.TLSConfig = &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS12}
 		scheme = "https"
 	}
 	host, port, err := net.SplitHostPort(ln.Addr().String())
 	if err != nil {
 		return fmt.Errorf("web address: %w", err)
 	}
-	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
-		host = linkHost
-	}
-	if ip := net.ParseIP(host); cert == nil && (ip == nil || !ip.IsLoopback()) {
+	host = linkHostFor(host, linkHost)
+	if ip := net.ParseIP(host); getCert == nil && (ip == nil || !ip.IsLoopback()) {
 		s.log.Warn("serving plain HTTP on the network: phones won't allow the microphone and the token can be sniffed; use -tls")
 	}
-	s.log.Info("open this link to use butler", "url", fmt.Sprintf("%s://%s/?t=%s", scheme, net.JoinHostPort(host, port), s.cfg.Token))
+	token := s.cfg.Token
+	if s.cfg.TokenHint != "" {
+		token = s.cfg.TokenHint
+	}
+	s.log.Info("open this link to use butler", "url", startLink(scheme, host, port, token))
 
 	go func() {
 		<-ctx.Done()
@@ -450,7 +487,7 @@ func (s *Server) Serve(ctx context.Context, addr string, cert *tls.Certificate, 
 			s.log.Warn("web shutdown", "err", err) // event streams are cut off; harmless on exit
 		}
 	}()
-	if cert != nil {
+	if getCert != nil {
 		err = hs.ServeTLS(ln, "", "")
 	} else {
 		err = hs.Serve(ln)

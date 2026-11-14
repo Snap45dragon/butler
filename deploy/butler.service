@@ -1,0 +1,40 @@
+# butler, the doorbell service. Installed by install.sh; settings live in
+# /etc/butler/butler.env.
+[Unit]
+Description=Butler doorbell
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=butler
+Group=butler
+EnvironmentFile=/etc/butler/butler.env
+ExecStart=/usr/local/bin/butler -door ${BUTLER_DOOR} -local-ip ${BUTLER_LOCAL_IP} -listen :443 -tls-cert /etc/butler/tls/cert.pem -tls-key /etc/butler/tls/key.pem
+Restart=on-failure
+RestartSec=5
+
+# Port 443 without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# Sandboxing. In a Proxmox container this needs the container's "nesting"
+# feature; see docs/deploy.md if the service fails with status=226/NAMESPACE.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# UDP and TCP for SIP, RTP, WebRTC and the web page; netlink to list network
+# interfaces for WebRTC.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
