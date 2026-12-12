@@ -6,7 +6,7 @@
 #
 # Running it again after building a new butler is safe: the settings, the
 # certificate and the Cloudflare token are kept, and a running butler is
-# restarted on the new binary.
+# restarted on the new version.
 set -eu
 cd "$(dirname "$0")"
 
@@ -19,22 +19,32 @@ fi
 id -u butler >/dev/null 2>&1 ||
 	useradd --system --user-group --no-create-home --shell /usr/sbin/nologin butler
 
-install -m 0755 butler lego /usr/local/bin/
+# Python for butler, and certbot with its Cloudflare plugin for the
+# certificate. Debian's certbot package also installs certbot.timer, which
+# renews the certificate when it is due.
+apt-get update -q
+apt-get install -yq python3 python3-venv certbot python3-certbot-dns-cloudflare
+
+# butler lives in its own Python environment; its libraries come from PyPI.
+[ -x /opt/butler/bin/pip ] || python3 -m venv /opt/butler
+/opt/butler/bin/pip install --quiet --upgrade pip
+/opt/butler/bin/pip install --quiet --force-reinstall --no-deps butler-*.whl
+/opt/butler/bin/pip install --quiet butler-*.whl
+
 install -d -m 0755 /usr/local/lib/butler
 install -m 0755 install-cert /usr/local/lib/butler/
 
 install -d -m 0755 /etc/butler
 install -d -m 0750 -o root -g butler /etc/butler/tls
-install -d -m 0700 /var/lib/lego
 
 # Settings: only the first time, with a new random web token.
 if [ ! -e /etc/butler/butler.env ]; then
 	token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 	(umask 077 && sed "s/^BUTLER_WEB_TOKEN=.*/BUTLER_WEB_TOKEN=$token/" butler.env.example >/etc/butler/butler.env)
-	echo "install.sh: created /etc/butler/butler.env; set BUTLER_LOCAL_IP in it"
+	echo "install.sh: created /etc/butler/butler.env; set BUTLER_LOCAL_IP (and the lock) in it"
 fi
 
-install -m 0644 butler.service butler-cert.service butler-cert.timer /etc/systemd/system/
+install -m 0644 butler.service /etc/systemd/system/
 systemctl daemon-reload
 
 if systemctl is-active --quiet butler; then

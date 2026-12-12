@@ -1,0 +1,124 @@
+import asyncio
+import json
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from butler.calls import Calls
+from butler.web import Server
+
+TOKEN = "t" * 32
+POST = {"X-Butler": "1"}
+
+
+class FakeSession:
+    def __init__(self, on_talk: object) -> None:
+        self.connected, self.done = asyncio.Event(), asyncio.Event()
+        self.connected.set()
+
+    async def answer(self, sdp: str) -> str:
+        return "v=0 answer"
+
+    def send_audio(self, pkt: bytes) -> None: ...
+    def send_video(self, pkt: bytes) -> None: ...
+
+    async def close(self) -> None:
+        self.done.set()
+
+
+class FakeLock:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail, self.unlocks = fail, 0
+
+    async def unlock(self) -> None:
+        if self.fail:
+            raise TimeoutError()
+        self.unlocks += 1
+
+
+class FakeDoor:
+    async def answer(self, call_id: str) -> None: ...
+    async def hangup(self, call_id: str) -> None: ...
+    def send_audio(self, frame: bytes) -> None: ...
+
+
+async def client_for(lock: object | None = None) -> tuple[TestClient, Calls]:
+    calls = Calls()
+    calls.door = FakeDoor()
+    client = TestClient(TestServer(Server(calls, TOKEN, FakeSession, lock).app))
+    await client.start_server()
+    return client, calls
+
+
+@pytest.fixture
+async def signed_in():
+    client, calls = await client_for(FakeLock())
+    res = await client.get(f"/?t={TOKEN}", allow_redirects=False)
+    assert res.status == 303 and res.headers["Location"] == "/"
+    assert "HttpOnly" in res.headers["Set-Cookie"] and "SameSite=Strict" in res.headers["Set-Cookie"]
+    yield client, calls
+    await client.close()
+
+
+async def connect(client: TestClient) -> dict:
+    res = await client.post("/api/connect", json={"offer": {"type": "offer", "sdp": "v=0"}}, headers=POST)
+    assert res.status == 200
+    return await res.json()
+
+
+async def test_sign_in() -> None:
+    client, _ = await client_for()
+    assert (await client.get("/?t=wrong")).status == 401
+    assert (await client.get("/")).status == 401
+    assert (await client.get("/api/events")).status == 401
+    res = await client.get(f"/?t={TOKEN}")  # follows the redirect with the cookie
+    assert res.status == 200 and "<title>Door</title>" in await res.text()
+    assert "frame-ancestors 'none'" in res.headers["Content-Security-Policy"]
+    await client.close()
+
+
+async def test_posts_need_the_header(signed_in) -> None:
+    client, _ = signed_in
+    assert (await client.post("/api/connect", json={})).status == 403
+
+
+async def test_answer_and_unlock(signed_in) -> None:
+    client, calls = signed_in
+    page = await connect(client)
+    assert page["answer"] == {"type": "answer", "sdp": "v=0 answer"} and page["unlock"] is True
+
+    assert (await client.post("/api/answer", json={"clientId": page["clientId"]}, headers=POST)).status == 409
+    calls.door_ringing("c1", 1)
+    assert (await client.post("/api/answer", json={"clientId": page["clientId"]}, headers=POST)).status == 204
+    assert calls.state["answeredBy"] == page["handle"]
+    assert (await client.post("/api/answer", json={"clientId": "nope"}, headers=POST)).status == 404
+
+    assert (await client.post("/api/unlock", json={"clientId": page["clientId"]}, headers=POST)).status == 204
+    assert (await client.post("/api/unlock", json={"clientId": "nope"}, headers=POST)).status == 404
+
+
+async def test_events_stream_the_state(signed_in) -> None:
+    client, calls = signed_in
+    res = await client.get("/api/events")
+    first = json.loads((await res.content.readline()).decode()[len("data: ") :])
+    assert first["status"] == "idle"
+    await res.content.readline()
+    calls.door_ringing("c1", 3)
+    ringing = json.loads((await res.content.readline()).decode()[len("data: ") :])
+    assert (ringing["status"], ringing["button"]) == ("ringing", 3)
+    res.close()
+
+
+@pytest.mark.parametrize("lock, status", [(None, 404), (FakeLock(fail=True), 502)])
+async def test_unlock_failures(lock: object, status: int) -> None:
+    client, _ = await client_for(lock)
+    await client.get(f"/?t={TOKEN}")
+    page = await connect(client)
+    assert page["unlock"] is (lock is not None)
+    assert (await client.post("/api/unlock", json={"clientId": page["clientId"]}, headers=POST)).status == status
+    await client.close()
+
+
+def test_short_token_is_refused() -> None:
+    with pytest.raises(ValueError):
+        Server(Calls(), "short")

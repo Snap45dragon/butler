@@ -16,9 +16,12 @@ docs/captures/*.log
 # Recordings contain visitors' voices.
 docs/captures/*.wav
 
-# Build output
+# Build output and environments
 /bin/
-/butler
+/.venv/
+__pycache__/
+*.egg-info/
+/build/
 
 # Not part of the project
 .DS_Store

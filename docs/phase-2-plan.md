@@ -1,8 +1,7 @@
 # Phase 2 plan: doorbell alerts with an installable web app
 
-Status: **draft, 2026-11-14.** Builds on Phase 1 (commit `7349d52`). This replaces the
-native Android app plan, which is kept as a fallback in
-[android-app-plan.md](android-app-plan.md). Platform rules were checked on 2026-11-14
+Status: **draft, 2026-11-14; updated 2026-12-12.** Builds on Phase 1. Phones use the
+installable web app; there is no native app. Platform rules were checked on 2026-11-14
 (Chrome 157 on Android); the sources are at the end. Lines marked *(to test)* are
 inferred from documentation or Chromium source and are checked on a real phone in the
 slice that needs them.
@@ -16,8 +15,8 @@ other phones' notifications change to "Answered by …". If nobody answers, they
 missed visitor.
 
 This is "good enough" by design. A notification sounds once (we repeat it while the door
-rings); it doesn't ring like a phone call. If that proves too easy to miss, the native
-app plan is the next step.
+rings); it doesn't ring like a phone call. The setup makes it loud (section 2), and
+repeating it while the door rings makes it hard to miss.
 
 **Done when:** at the real door, two or three Android phones (locked, browser closed) show
 the doorbell notification within ~5 s of a press. Tapping one opens the app; Answer
@@ -93,31 +92,30 @@ the name points at it. A static public IP is not needed: the home connection is 
 CGNAT, and nothing in this phase connects in from the internet. The DNS-01 check is a
 TXT record at Cloudflare, and pushes go out from butler to the push services.
 
-## 4. butler (Go)
+## 4. butler
 
 ### 4.1 Certificate files and a data directory
 
 - New flags:
-  - `-tls-cert` and `-tls-key`: the Let's Encrypt files. butler reloads them when they
+  - `--tls-cert` and `--tls-key`: the Let's Encrypt files. butler reloads them when they
     change, so renewals need no restart.
-  - `-tls` (self-signed) stays for development.
-- Renewal is outside butler: the `lego` command (v5.6.0, MIT) with DNS-01 on a systemd
-  timer (decision D3).
-- New flag `-data` (mode 0700): the VAPID key and the push subscriptions. Every file
+- Renewal is outside butler: Debian's `certbot` with its Cloudflare plugin (DNS-01) and
+  `certbot.timer` (decision D3).
+- New option `--data` (mode 0700): the VAPID key and the push subscriptions. Every file
   holding a secret is mode 0600.
 
-### 4.2 `internal/push` (Web Push, standard library only)
+### 4.2 `butler/push.py` (Web Push)
 
 - RFC 8291 message encryption:
-  - `crypto/ecdh` for the P-256 key agreement, `crypto/hkdf` for the keys, and AES-128-GCM
-    for the content.
+  - The `cryptography` package (already installed with aiortc): ECDH on P-256 for the
+    key agreement, HKDF for the keys, and AES-128-GCM for the content.
   - One record per message, with a fresh key and salt each time.
 - RFC 8292 VAPID:
-  - An ES256 JWT signed with `crypto/ecdsa`.
+  - An ES256 JWT signed with ECDSA from `cryptography`.
   - The signature is the raw 64-byte r‖s, not ASN.1.
   - `aud` is the push endpoint's origin and `exp` is under 24 h.
-- About 200 lines, small enough to read and good Go practice. `webpush-go` (MIT) was
-  last tagged in January 2025, so we don't depend on it.
+- Sent with aiohttp. Write it ourselves (about 150 lines) or use `pywebpush`; check
+  `pywebpush`'s maintenance and dependencies before choosing.
 - Responses:
   - 201: sent.
   - 404 or 410: the subscription is gone; delete it.
@@ -126,7 +124,7 @@ TXT record at Cloudflare, and pushes go out from butler to the push services.
 - **Tests:**
   - The worked example in RFC 8291 Appendix A, byte for byte.
   - A JWT check.
-  - A fake push service (`httptest`).
+  - A fake push service (aiohttp's test server).
 - Subscription endpoints are secret URLs. Store them 0600 and log only a short hash.
 
 ### 4.3 Subscriptions
@@ -142,7 +140,7 @@ TXT record at Cloudflare, and pushes go out from butler to the push services.
 
 ### 4.4 Alerts
 
-A goroutine follows `call.Manager.Subscribe()`:
+A task follows `Calls.subscribe()`:
 
 | When | Push | Notification (tag `door`) |
 | --- | --- | --- |
@@ -183,24 +181,24 @@ A goroutine follows `call.Manager.Subscribe()`:
 
 | # | Slice | Check |
 | --- | --- | --- |
-| 2.1 | Certificate: hostname, DNS record, `lego` DNS-01, `-tls-cert`/`-tls-key` with reload | A phone opens `https://butler.<domain>:8443` with no warning; a call still works |
+| 2.1 | Certificate: hostname, DNS record, certbot DNS-01, `--tls-cert`/`--tls-key` with reload | A phone opens `https://butler.<domain>:8443` with no warning; a call still works |
 | 2.2 | Web app shell: manifest, icons, service worker, offline page, one-tap Answer | Installs on the home screen; opening it and answering a ring works |
-| 2.3 | `internal/push`, VAPID key, subscriptions, "Turn on alerts", test alert | RFC 8291 test vector passes; a test alert reaches a locked phone with Chrome closed; latency noted |
+| 2.3 | `butler/push.py`, VAPID key, subscriptions, "Turn on alerts", test alert | RFC 8291 test vector passes; a test alert reaches a locked phone with Chrome closed; latency noted |
 | 2.4 | Doorbell alerts: ring, repeat, answered, missed; a tap opens the ringing call | At the door: two or three phones, locked, closed; alerts within ~5 s; one answers; others show "Answered by …"; unanswered press shows missed |
 | 2.5 | Phone setup guide (done once per phone, by you): install, alerts on, Pop on screen, ringtone, Do Not Disturb, Chrome battery "Unrestricted" (per brand) | Followed on each family phone |
 | Later | Missed-visitor snapshot (ISAPI picture as the notification image, after a read-only door check), call history | |
 
 **Progress (2026-11-14), slice 2.1:**
 - Done:
-  - butler serves `-tls-cert`/`-tls-key` and reloads them on renewal, with tests and a
+  - butler serves `--tls-cert`/`--tls-key` and reloads them on renewal, with tests and a
     local check.
   - butler runs on the Proxmox server, not the Mac. [deploy.md](deploy.md) and
-    `deploy/` cover the container, systemd units (butler on port 443, sandboxed; a
-    daily `lego` timer), the deploy hook and the build and install scripts.
+    `deploy/` cover the container, the systemd unit (butler on port 443, sandboxed),
+    certbot and its deploy hook and the build and install scripts.
     example.com's DNS is at Cloudflare, with no CAA record, and the router passes
     private answers.
 - Waiting on you: the container and its reserved address, the Cloudflare DNS record and
-  token, then the first `lego run` on the server.
+  token, then the first `certbot certonly` on the server.
 
 Slice 2.2 can start with the Chrome flag on one phone, before the certificate exists.
 Slices 2.3 and 2.4 need the real certificate.
@@ -222,7 +220,7 @@ Slices 2.3 and 2.4 need the real certificate.
 | --- | --- | --- | --- |
 | D1 | Certificate | Let's Encrypt via DNS-01 on your domain | The only option that works on every phone with no per-phone steps |
 | D2 | Where the name resolves | Public A record to the LAN IP, plus a router exception if needed | Works on every phone, including ones with Private DNS. A router-only record hides the IP but breaks with custom Private DNS |
-| D3 | Renewal | `lego` command on a timer; butler reloads the files | Keeps ACME and DNS provider code out of butler. It can move inside later |
+| D3 | Renewal | Debian's certbot on its timer; butler reloads the files | Keeps ACME and DNS provider code out of butler. It can move inside later |
 | D4 | Re-alert while ringing | Every 10 s until answered or the door gives up | One notification sound is easy to miss |
 | D5 | Alerts away from home | Yes; tapping shows "You're not at home" | Push reaches the phone anywhere. Answering from away is Phase 4 |
 
@@ -260,5 +258,4 @@ Slices 2.3 and 2.4 need the real certificate.
 - Chrome Local Network Access: shipped in Chrome 142 (October 2025), permission split in
   Chrome 145
 - Web Push: RFC 8030 (protocol), RFC 8291 (encryption), RFC 8292 (VAPID)
-- Go: `github.com/go-acme/lego/v5` v5.6.0 (MIT); `github.com/SherClockHolmes/webpush-go`
-  v1.4.0 (MIT, not used); standard library `crypto/ecdh`, `crypto/hkdf`, `crypto/ecdsa`
+- certbot and certbot-dns-cloudflare 4.0.0 (Debian 13), Apache-2.0

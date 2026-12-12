@@ -1,12 +1,12 @@
 # 0001: Call audio path (SIP media vs go2rtc)
 
-> **Implemented (2026-11-07)** in `internal/door` (SIP, attributes copied, direct BYE)
-> and `internal/bridge` (WebRTC relay). The probe, its scenarios and the Asterisk kit
-> mentioned below were removed once every question was answered; they are in git history
-> at commit `eeee6e3`. Their notes moved to [`docs/archive/`](../archive/README.md).
+> **Implemented** in `butler/door.py` (SIP, attributes copied, direct BYE) and
+> `butler/bridge.py` (WebRTC relay). The probe and test kit mentioned below were removed
+> once every question was answered; the findings are in
+> [kv8413-findings.md](../kv8413-findings.md).
 
 Status: **decided (2026-11-07): Option B in private SIP mode, for audio and video.**
-The Go service stays registered to the station's private SIP server, answers with the
+Butler stays registered to the station's private SIP server, answers with the
 station's session attributes copied, and bridges the call's SIP media (PCMU audio,
 H.264 video) to the phone over WebRTC. See the last section. Earlier choices (A, B in
 VoIP Gateway mode, C) are kept below for the record.
@@ -28,7 +28,7 @@ From the session 1 INVITE we know:
 
 ## Option A: go2rtc for media, SIP for signalling only (build plan default)
 
-- The phone's WebView talks WebRTC to go2rtc (proxied by the Go service).
+- The phone's WebView talks WebRTC to go2rtc (proxied by butler).
 - go2rtc pulls video and audio over RTSP and sends talk audio back through Hikvision's ISAPI
   two-way audio channel.
 - SIP answers and ends the call. Our SDP points at a sink that discards the station's RTP.
@@ -38,16 +38,16 @@ From the session 1 INVITE we know:
   session only. ISAPI two-way audio could then be refused, cut off, or played on top of
   SIP. The manual's "one client at a time" note makes this a real possibility.
 
-## Option B: bridge SIP media to WebRTC in the Go service
+## Option B: bridge SIP media to WebRTC in butler
 
-- Our SDP answer points at the Go service. It relays RTP between the station and the
-  phone's WebRTC peer connection (`github.com/pion/webrtc`), choosing Opus or PCMU on both
+- Our SDP answer points at butler. It relays RTP between the station and the
+  phone's WebRTC peer connection (aiortc), choosing Opus or PCMU on both
   legs so packets pass through unchanged.
 - go2rtc is still used for the ringing preview, and optionally for video during the call.
 - **Pro:** this is the station's intended call path. Echo cancellation and audio routing on
   the station behave as with a real indoor monitor, and the station's own call lifecycle
   matches the audio.
-- **Cost:** more Go code (pion, RTP relay, ICE/TURN config of our own), and an extra
+- **Cost:** more code (WebRTC, RTP relay, ICE/TURN config of our own), and an extra
   library to verify.
 
 ## How we decide
@@ -70,7 +70,7 @@ dropped from ~25 to ~0.5 packets/s. The station has a single talk channel, and S
 while a call is up.
 
 So:
-- **Audio: Option B.** The Go service terminates the SIP RTP and bridges it to the phone's
+- **Audio: Option B.** Butler terminates the SIP RTP and bridges it to the phone's
   WebRTC peer connection. Choose PCMU (or Opus) on both legs so packets pass through
   unchanged.
 - **Video:** go2rtc/RTSP for the ringing preview, and for the call too if RTSP video keeps
@@ -85,8 +85,8 @@ audio: is the visitor intelligible?).
 
 ## Update (2026-10-25, after sessions 7 and 8 and research)
 
-In the station's private-SIP mode our talk direction is silent (see `docs/archive/sip-findings.md`).
-Research (`docs/archive/research/2026-10-25-sip-talk-audio.md`) shows two-way SIP audio is proven
+In the station's private-SIP mode our talk direction is silent (see `kv8413-findings.md`).
+Research showed two-way SIP audio is proven
 with the station in **standard SIP / "VoIP Gateway" mode**, registering to our server.
 Option B stays, but **the SIP topology is under review**: the proposal is to switch to
 VoIP Gateway mode. Pending the user's decision.
@@ -109,7 +109,7 @@ Chosen by the user over switching to VoIP Gateway mode.
      (session 6) and to be accepted (session 3). It needs no ISAPI credentials.
   3. ISAPI `reject` is not wanted: Hikvision-Addons reports it plays "beep beep beep"
      at the door.
-- **Audio path:** phone WebView ⇄ go2rtc WebRTC (proxied by the Go service) ⇄ station
+- **Audio path:** phone WebView ⇄ go2rtc WebRTC (proxied by butler) ⇄ station
   RTSP (visitor audio and video) + ISAPI backchannel (our voice). No SIP media at all.
   The SIP RTP sink is no longer needed in production.
 - **End of conversation:** close go2rtc's backchannel, and if the channel sticks,
@@ -135,7 +135,7 @@ Before we build our own server, an off-the-shelf end-to-end test (Asterisk + Lin
 `deploy/sip-test/README.md`) checks the open points:
 two-way audio (echo test on extension 600), each button dialling its own number,
 hang-up in both directions, ring timeout, and go2rtc video during a SIP call.
-If it passes, decision B (bridge SIP RTP to WebRTC in Go) applies in VoIP mode, and
+If it passes, decision B (bridge SIP RTP to WebRTC ) applies in VoIP mode, and
 option C stays as the fallback.
 
 ## Update (2026-11-07): private-mode SIP audio works
@@ -149,15 +149,15 @@ Tested with the `kv8413-sip-lab` tool and a listener at the door (button 1):
 - **Two-way audio:** the beep was heard, and an echo of the listener's own voice was
   heard.
 - **H.264 video:** streams for the whole call when `m=video` is accepted.
-- **Minimal setup:** a plain, unauthenticated REGISTER (like the Go probe's) is enough.
+- **Minimal setup:** a plain, unauthenticated REGISTER (like the probe's) is enough.
   Video, `ptime` and the Registration Password are not needed.
 - **Not enough:** `responseType:0` alone.
 
 Details are in `docs/kv8413-findings.md` §2.5 and §2.7.
 
 What this changes:
-- **Option B** (bridge SIP RTP to the phone's WebRTC in Go) is viable **without** VoIP
-  Gateway mode. The Go service registers as the button identities, as now, and answers
+- **Option B** (bridge SIP RTP to the phone's WebRTC ) is viable **without** VoIP
+  Gateway mode. Butler registers as the button identities, as now, and answers
   with the attributes copied. PCMU passes through to WebRTC unchanged.
 - **Video** can come from the same SIP call (H.264, `packetization-mode=1`) instead of
   go2rtc/RTSP. go2rtc is then needed only for the ringing preview, or not at all.
@@ -181,8 +181,8 @@ Chosen by the user after the private-mode result above.
 - **Answer:** SIP `200 OK` whose SDP copies every session-level `a=` attribute from the
   offer except `lockNum`, accepts PCMU audio and the H.264 video stream. No ISAPI call is
   needed to answer or talk.
-- **Media:** the Go service terminates the station's RTP and relays it to the phone's
-  WebRTC peer connection (`github.com/pion/webrtc`, to be verified before depending on
+- **Media:** butler terminates the station's RTP and relays it to the phone's
+  WebRTC peer connection (aiortc, to be verified before depending on
   it): PCMU passes through unchanged, H.264 is repacketised as RTP without transcoding.
   Phone audio goes back the same way as PCMU to the station.
 - **Hang-up:** our BYE goes directly to the station's `:5060` (proven); the station's
@@ -192,7 +192,7 @@ Chosen by the user after the private-mode result above.
 - **Option C and VoIP Gateway mode** are dropped; probe scenarios 11 and 12 are no
   longer needed.
 
-Bridge spike (2026-11-07): `internal/bridge` and the probe's `-web` mode. In Chrome, the
+Bridge spike (2026-11-07): the first bridge and the probe's web mode. In Chrome, the
 door's recorded H.264 (1280×720, Baseline, keyframe every ~2.2 s) and audio, replayed as
 RTP, played through the bridge with no loss, a 40 ms audio buffer and a 5 ms video
 buffer. The browser's microphone direction is covered by tests; the live door test is

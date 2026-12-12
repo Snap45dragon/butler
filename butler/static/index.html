@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <p id="status" class="status">Starting…</p>
+  <p id="note" class="note" hidden></p>
+  <video id="video" autoplay playsinline hidden></video>
+  <div class="actions">
+    <button id="start" type="button" class="big">Start</button>
+    <button id="answer" type="button" class="big answer" hidden>Answer</button>
+    <button id="hangup" type="button" class="big hangup" hidden>Hang up</button>
+    <button id="unlock" type="button" class="big unlock" hidden>Unlock</button>
+  </div>
+  <details>
+    <summary>Connection details</summary>
+    <pre id="stats"></pre>
+  </details>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

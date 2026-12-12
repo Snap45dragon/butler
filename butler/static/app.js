@@ -1,0 +1,209 @@
+'use strict';
+
+// The call page: rings when a button is pressed at the door, answers, shows
+// the visitor and carries both directions of audio. The WebRTC connection is
+// made when the page starts, so answering is instant.
+
+const $ = (id) => document.getElementById(id);
+let clientId = null; // secret: proves this page's requests
+let handle = null; // public: how other pages see who answered
+let pc = null;
+let micStream = null;
+let micTrack = null;
+let micDenied = false;
+let reconnecting = false;
+let audio = null; // AudioContext for the ring tone, unlocked by the Start tap
+let ringTimer = null;
+
+$('start').addEventListener('click', () => start().catch((err) => fail(err)));
+$('answer').addEventListener('click', () => act('/api/answer'));
+$('hangup').addEventListener('click', () => act('/api/hangup'));
+$('unlock').addEventListener('click', unlock);
+
+function setStatus(text) { $('status').textContent = text; }
+function setNote(text) { $('note').textContent = text; $('note').hidden = !text; }
+function fail(err) { setStatus('Something went wrong'); setNote(err.message + ' (reload the page)'); }
+
+
+async function start() {
+  $('start').hidden = true;
+  setStatus('Connecting…');
+  audio = new AudioContext();
+  await connect();
+  const events = new EventSource('api/events');
+  events.onmessage = (e) => render(JSON.parse(e.data));
+  events.onerror = () => setNote('Lost contact with butler, retrying…');
+  setInterval(showStats, 2000);
+}
+
+// connect opens this page's WebRTC connection to butler. It runs again
+// after a network drop (phone asleep, Wi-Fi change), reusing the microphone.
+async function connect() {
+  const conn = new RTCPeerConnection();
+  if (!micStream && !micDenied) {
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      micTrack = micStream.getAudioTracks()[0];
+      micTrack.enabled = false; // silent until this page holds the call
+    } catch (err) {
+      micDenied = true;
+      setNote('No microphone (' + err.name + '): you can listen but not talk.');
+    }
+  }
+  if (micTrack) {
+    conn.addTrack(micTrack, micStream);
+  } else {
+    conn.addTransceiver('audio', { direction: 'recvonly' });
+  }
+  conn.addTransceiver('video', { direction: 'recvonly' });
+
+  const remote = new MediaStream();
+  $('video').srcObject = remote;
+  conn.ontrack = (e) => {
+    remote.addTrack(e.track);
+    $('video').play().catch(() => {});
+  };
+  conn.onconnectionstatechange = () => {
+    if (conn.connectionState === 'failed' || conn.connectionState === 'closed') reconnect(conn);
+  };
+
+  await conn.setLocalDescription(await conn.createOffer());
+  await gatheringComplete(conn);
+  const res = await post('api/connect', { offer: conn.localDescription });
+  await conn.setRemoteDescription(res.answer);
+  pc = conn;
+  clientId = res.clientId;
+  handle = res.handle;
+  $('unlock').hidden = !res.unlock;
+}
+
+// reconnect replaces a dead connection, retrying every few seconds.
+async function reconnect(dead) {
+  if (reconnecting || dead !== pc) return;
+  reconnecting = true;
+  setNote('Connection lost, reconnecting…');
+  dead.close();
+  for (;;) {
+    try {
+      await connect();
+      setNote('');
+      break;
+    } catch (err) {
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  reconnecting = false;
+}
+
+// Send the offer once all candidates are in it (no trickle ICE).
+function gatheringComplete(pc) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') resolve();
+    });
+    setTimeout(resolve, 3000);
+  });
+}
+
+async function post(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Butler': '1' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+  return res.status === 204 ? null : res.json();
+}
+
+async function act(path) {
+  try {
+    await post(path, { clientId });
+  } catch (err) {
+    setNote(err.message);
+  }
+}
+
+// Unlocking opens the door, so it asks first.
+async function unlock() {
+  if (!confirm('Unlock the door?')) return;
+  $('unlock').disabled = true;
+  setNote('Unlocking…');
+  try {
+    await post('api/unlock', { clientId });
+    setNote('Unlocked');
+  } catch (err) {
+    setNote(err.message);
+  } finally {
+    $('unlock').disabled = false;
+  }
+}
+
+function render(s) {
+  const mine = s.status === 'answered' && s.answeredBy === handle;
+  if (micTrack) micTrack.enabled = mine;
+  ring(s.status === 'ringing');
+  $('answer').hidden = s.status !== 'ringing';
+  $('hangup').hidden = !mine;
+  $('video').hidden = !mine;
+
+  if (s.status === 'ringing') {
+    setStatus('Someone is at the door (button ' + s.button + ')');
+  } else if (mine) {
+    setStatus('Talking');
+  } else if (s.status === 'answered') {
+    setStatus('Answered on another device');
+  } else if (s.last && s.last.outcome === 'missed') {
+    setStatus('Missed call (button ' + s.last.button + ') at ' + new Date(s.last.ended).toLocaleTimeString());
+  } else {
+    setStatus('No one at the door');
+  }
+  if (s.status !== 'idle') setNote('');
+}
+
+// A two-tone chime every 2 s while ringing.
+function ring(on) {
+  if (!on) {
+    clearInterval(ringTimer);
+    ringTimer = null;
+    return;
+  }
+  if (ringTimer || !audio) return;
+  const chime = () => {
+    [660, 880].forEach((freq, i) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      const t = audio.currentTime + i * 0.35;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.25, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  };
+  chime();
+  ringTimer = setInterval(chime, 2000);
+}
+
+const ms = (s) => (s * 1000).toFixed(0) + ' ms';
+
+async function showStats() {
+  if (!pc || !$('stats').checkVisibility()) return;
+  const lines = [];
+  (await pc.getStats()).forEach((s) => {
+    if (s.type === 'inbound-rtp') {
+      const buffer = s.jitterBufferEmittedCount ? ms(s.jitterBufferDelay / s.jitterBufferEmittedCount) : '-';
+      lines.push(s.kind === 'audio'
+        ? `door audio: ${s.packetsReceived} packets, ${s.packetsLost} lost, buffer ${buffer}`
+        : `door video: ${s.frameWidth ?? '?'}x${s.frameHeight ?? '?'} @ ${s.framesPerSecond ?? 0} fps, ${s.freezeCount ?? 0} freezes, buffer ${buffer}`);
+    } else if (s.type === 'outbound-rtp' && s.kind === 'audio') {
+      lines.push(`microphone: ${s.packetsSent} packets sent`);
+    } else if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') {
+      lines.push(`round trip: ${s.currentRoundTripTime !== undefined ? ms(s.currentRoundTripTime) : '-'}`);
+    }
+  });
+  $('stats').textContent = lines.join('\n');
+}

@@ -6,8 +6,8 @@ renews itself. A valid certificate is what lets phones install the page as an ap
 get notifications; a self-signed one can't do that, even after clicking through.
 
 Nothing connects in from the internet, so CGNAT is fine:
-- Let's Encrypt checks a temporary TXT record that `lego` writes through Cloudflare's
-  API.
+- Let's Encrypt checks a temporary TXT record that `certbot` writes through
+  Cloudflare's API.
 - `butler.example.com` points at the container's home network address, which only
   works at home.
 
@@ -21,21 +21,20 @@ The files used here are in [`deploy/`](../deploy):
 
 | File | Job |
 | --- | --- |
-| `build.sh` | Run on the Mac. Builds butler and lego v5.6.0 for Linux and gathers everything in `bin/deploy` |
-| `install.sh` | Run on the server as root. Creates the `butler` user and folders, installs the programs and services, and creates the settings file with a random web token. Safe to run again for updates |
+| `build.sh` | Run on the Mac. Packages butler as a Python wheel and gathers everything in `bin/deploy`. Needs only `python3` |
+| `install.sh` | Run on the server as root. Installs Python and certbot (with its Cloudflare plugin) from Debian, creates the `butler` user and folders, installs butler in `/opt/butler` (a Python environment; its libraries come from PyPI) and its service, and creates the settings file with a random web token. Safe to run again for updates |
 | `butler.service` | Runs butler as the `butler` user on port 443, sandboxed |
-| `butler-cert.service`, `butler-cert.timer` | Run `lego` once a day; it renews when Let's Encrypt says it's time |
-| `install-cert` | lego's deploy hook: copies the new certificate to `/etc/butler/tls`, readable by butler |
+| `install-cert` | certbot's deploy hook: copies the new certificate to `/etc/butler/tls`, readable by butler |
 | `butler.env.example` | The settings, installed as `/etc/butler/butler.env` |
 
 Where things live on the server:
 
 | Path | Owner, mode | What |
 | --- | --- | --- |
-| `/etc/butler/butler.env` | root, 600 | Door address, LAN address, hostname, web token |
-| `/etc/butler/cloudflare.env` | root, 600 | The Cloudflare token. Only lego reads it; butler can't |
+| `/etc/butler/butler.env` | root, 600 | Door address, LAN address, hostname, web token, lock key |
+| `/etc/butler/cloudflare.ini` | root, 600 | The Cloudflare token. Only certbot reads it; butler can't |
 | `/etc/butler/tls/` | root:butler | `cert.pem` (644) and `key.pem` (640) |
-| `/var/lib/lego/` | root, 700 | lego's account and certificate store |
+| `/etc/letsencrypt/` | root | certbot's account, certificates and renewal settings |
 
 ## 1. Create the container
 
@@ -54,6 +53,8 @@ If the Proxmox firewall is on for this container, allow from the LAN:
 - TCP 443: the call page.
 - UDP 5060 and 40000–40003: the door's SIP, audio and video.
 - UDP from any port: WebRTC to the phones.
+
+And out to the ESPHome Bluetooth proxy: TCP 6053.
 
 ## 2. Add the DNS record (Cloudflare dashboard)
 
@@ -85,7 +86,7 @@ Cloudflare → My Profile → API Tokens → Create Token → **Custom token**:
   - Zone → DNS → Edit
 - **Zone Resources:** Include → Specific zone → `example.com`
 
-`lego` needs Zone Read to find the zone and DNS Edit to write the temporary TXT record.
+certbot needs DNS Edit to write the temporary TXT record; Zone Read lets it find the zone.
 The token can't touch your other domains or your account settings, and you can roll or
 delete it in Cloudflare at any time. Copy it for step 5. It is shown only once.
 
@@ -101,7 +102,8 @@ deploy/build.sh
 scp -r bin/deploy root@<server-ip>:butler-deploy
 ```
 
-For an arm64 server, build with `GOARCH=arm64 deploy/build.sh`.
+It works for amd64 and arm64 servers alike: butler is plain Python, and its libraries
+are downloaded on the server for its own processor.
 
 ## 5. Install on the server
 
@@ -113,8 +115,10 @@ ssh root@<server-ip>
 sh butler-deploy/install.sh
 ```
 
-Set the container's address in the settings. The door address and hostname are already
-filled in, and so is a random web token:
+Set the container's address in the settings, and the lock's five `BUTLER_PROXY_*` and
+`BUTLER_LOCK_*` values (the README's Unlock section says where Home Assistant keeps
+them). The door address and hostname are already filled in, and so is a random web
+token:
 
 ```bash
 nano /etc/butler/butler.env
@@ -123,19 +127,20 @@ nano /etc/butler/butler.env
 Save the Cloudflare token without it going into the shell history:
 
 ```bash
-read -rsp 'Cloudflare token: ' TOKEN && echo && (umask 077 && printf 'CLOUDFLARE_DNS_API_TOKEN=%s\n' "$TOKEN" > /etc/butler/cloudflare.env) && unset TOKEN
+read -rsp 'Cloudflare token: ' TOKEN && echo && (umask 077 && printf 'dns_cloudflare_api_token = %s\n' "$TOKEN" > /etc/butler/cloudflare.ini) && unset TOKEN
 ```
 
 ## 6. Get the first certificate
 
-`--accept-tos` accepts Let's Encrypt's subscriber agreement
-(https://letsencrypt.org/repository/). No email is needed.
+`--agree-tos` accepts Let's Encrypt's subscriber agreement
+(https://letsencrypt.org/repository/). No email is needed. certbot saves these settings,
+the deploy hook included, and reuses them for every renewal.
 
 ```bash
-lego run --path /var/lib/lego --env-file /etc/butler/cloudflare.env --accept-tos --dns cloudflare --domains butler.example.com --deploy-hook /usr/local/lib/butler/install-cert
+certbot certonly --non-interactive --agree-tos --register-unsafely-without-email --dns-cloudflare --dns-cloudflare-credentials /etc/butler/cloudflare.ini --dns-cloudflare-propagation-seconds 30 -d butler.example.com --deploy-hook /usr/local/lib/butler/install-cert
 ```
 
-It takes up to a minute while the TXT record spreads. The last line should be
+It takes about a minute while the TXT record spreads. It should end with
 `install-cert: installed the certificate for butler in /etc/butler/tls`. If it fails, fix
 the cause before retrying: Let's Encrypt allows 5 failed checks per hour.
 
@@ -145,11 +150,11 @@ the cause before retrying: Let's Encrypt allows 5 failed checks per hour.
 door, and the door would ring whichever registered last.
 
 ```bash
-systemd-analyze verify /etc/systemd/system/butler.service /etc/systemd/system/butler-cert.service
+systemd-analyze verify /etc/systemd/system/butler.service
 ```
 
 ```bash
-systemctl enable --now butler.service butler-cert.timer
+systemctl enable --now butler.service
 ```
 
 ```bash
@@ -157,9 +162,9 @@ journalctl -u butler -f
 ```
 
 Look for:
-- `certificate loaded names=[butler.example.com]`.
+- `open this link to use butler: https://butler.example.com/?t=$BUTLER_WEB_TOKEN`.
 - The four button registrations.
-- `open this link ... url=https://butler.example.com/?t=$BUTLER_WEB_TOKEN`.
+- `Bluetooth proxy connected`, if the lock is set up.
   - The token isn't written to the log. It's in `/etc/butler/butler.env`:
 
 ```bash
@@ -171,23 +176,24 @@ should be no certificate warning. Then press a doorbell button.
 
 ## 8. Renewal
 
-`butler-cert.timer` runs `lego` once a day, at a random time. lego renews when Let's
-Encrypt says it's time, about a third of the way before expiry. The hook installs the
-new files, and butler picks them up within 30 seconds without a restart.
+Debian's `certbot.timer` runs `certbot renew` twice a day, at random times. certbot
+renews the certificate well before it expires, runs `install-cert`, and butler picks up
+the new files within 30 seconds without a restart.
 
 This has to be automatic: certificates last 90 days today, 64 days from February 2027,
 and 45 days from February 2028. To check on it:
 
 ```bash
-systemctl list-timers butler-cert.timer
+systemctl list-timers certbot.timer
 ```
 
 ```bash
-journalctl -u butler-cert -n 20
+certbot renew --dry-run
 ```
 
-butler also logs a daily warning once the certificate is within 14 days of expiring.
-That means renewal isn't working.
+The dry run renews against Let's Encrypt's test server without changing anything, so it
+proves the Cloudflare token and settings still work. `journalctl -u certbot -n 20` shows
+the timer's last runs.
 
 ## Updating butler
 
@@ -198,7 +204,7 @@ deploy/build.sh && scp -r bin/deploy root@<server-ip>:butler-deploy
 ```
 
 On the server, `sh butler-deploy/install.sh`. It keeps the settings, token and
-certificate, and restarts butler on the new binary.
+certificate, and restarts butler on the new version.
 
 ## Troubleshooting
 
@@ -212,5 +218,12 @@ certificate, and restarts butler on the new binary.
   - Check the four registrations in `journalctl -u butler`.
   - The door must reach `<server-ip>` on UDP 5060.
   - Make sure butler isn't also running on the Mac.
-- **butler doesn't start and the log says `load certificate`:** the certificate files
-  aren't there yet. Run step 6.
+- **butler doesn't start and the log says `No such file or directory` for
+  `/etc/butler/tls/cert.pem`:** the certificate isn't there yet. Run step 6.
+- **No Unlock button:** all of `BUTLER_PROXY_HOST`, `BUTLER_LOCK_ADDRESS`,
+  `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT` must be set; butler refuses to start with only
+  some of them.
+- **Unlock says the lock did not respond:** the log says why. `not in range of the
+  Bluetooth proxy` means the proxy hasn't heard the lock: move the proxy closer. Home
+  Assistant's own connection to the lock can also hold the lock's only Bluetooth
+  connection; butler and Home Assistant shouldn't both keep the lock connected.

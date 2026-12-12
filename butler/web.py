@@ -1,0 +1,213 @@
+"""The call page and its API: live call state as Server-Sent Events, the
+WebRTC connection, answer, hang up and unlock."""
+
+import asyncio
+import hmac
+import json
+import logging
+import secrets
+from collections.abc import Callable
+from pathlib import Path
+
+from aiohttp import web
+
+from . import calls
+from .bridge import Session
+
+log = logging.getLogger("butler.web")
+STATIC = Path(__file__).with_name("static")
+COOKIE = "butler"
+MAX_PAGES = 8
+CSP = "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+
+@web.middleware
+async def security_headers(request: web.Request, handler: Callable) -> web.StreamResponse:
+    res = await handler(request)
+    res.headers.update(
+        {
+            "Content-Security-Policy": CSP,
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        }
+    )
+    return res
+
+
+class Server:
+    def __init__(
+        self,
+        call_state: calls.Calls,
+        token: str,
+        new_session: Callable[[Callable], Session] = Session,
+        lock: object | None = None,
+    ) -> None:
+        if len(token) < 16:
+            raise ValueError("the web token must be at least 16 characters")
+        self.calls, self.token, self.new_session, self.lock = call_state, token, new_session, lock
+        self.pages: dict[str, tuple[str, Session]] = {}  # secret page id -> (public handle, session)
+        self.pending = 0
+        self.watchers: set[asyncio.Task] = set()
+        self.app = web.Application(middlewares=[security_headers])
+        self.app.add_routes(
+            [
+                web.get("/", self.page),
+                web.get("/app.js", self.file),
+                web.get("/style.css", self.file),
+                web.get("/api/events", self.authed(self.events)),
+                web.post("/api/connect", self.authed(self.connect)),
+                web.post("/api/answer", self.authed(self.answer)),
+                web.post("/api/hangup", self.authed(self.hangup)),
+                web.post("/api/unlock", self.authed(self.unlock)),
+            ]
+        )
+
+    def _valid(self, t: str | None) -> bool:
+        return bool(t) and hmac.compare_digest(t.encode(), self.token.encode())
+
+    async def page(self, request: web.Request) -> web.StreamResponse:
+        # The start-up link carries the token once; it is swapped for a
+        # cookie so it doesn't stay in the address bar or history.
+        if t := request.query.get("t"):
+            if not self._valid(t):
+                raise web.HTTPUnauthorized(text="This link is not valid. Use the link printed by butler.")
+            res = web.HTTPSeeOther("/")
+            res.set_cookie(COOKIE, t, max_age=30 * 24 * 3600, httponly=True, samesite="Strict", secure=request.secure)
+            raise res
+        if not self._valid(request.cookies.get(COOKIE)):
+            raise web.HTTPUnauthorized(text="Open the link printed by butler to use this page.")
+        return web.FileResponse(STATIC / "index.html")
+
+    async def file(self, request: web.Request) -> web.StreamResponse:
+        return web.FileResponse(STATIC / request.path.lstrip("/"))
+
+    def authed(self, handler: Callable) -> Callable:
+        """Requires the cookie, and for POSTs the X-Butler header: a cross-site
+        page can't add custom headers without a CORS preflight, which is
+        never allowed, so this blocks request forgery."""
+
+        async def wrapped(request: web.Request) -> web.StreamResponse:
+            if not self._valid(request.cookies.get(COOKIE)):
+                raise web.HTTPUnauthorized(text="not signed in")
+            if request.method == "POST" and request.headers.get("X-Butler") != "1":
+                raise web.HTTPForbidden(text="missing X-Butler header")
+            return await handler(request)
+
+        return wrapped
+
+    async def events(self, request: web.Request) -> web.StreamResponse:
+        res = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await res.prepare(request)
+        q = self.calls.subscribe()
+        try:
+            while True:
+                try:
+                    state = await asyncio.wait_for(q.get(), 25)
+                    await res.write(f"data: {json.dumps(state)}\n\n".encode())
+                except TimeoutError:
+                    await res.write(b": keep-alive\n\n")  # keeps idle connections and proxies open
+        except (ConnectionResetError, asyncio.CancelledError):
+            return res
+        finally:
+            self.calls.unsubscribe(q)
+
+    async def _json(self, request: web.Request) -> dict:
+        try:
+            body = await request.json()
+        except ValueError as e:
+            raise web.HTTPBadRequest(text="bad JSON") from e
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="bad JSON")
+        return body
+
+    async def connect(self, request: web.Request) -> web.StreamResponse:
+        """Answers a page's WebRTC offer while nothing rings, so answering is instant."""
+        offer = (await self._json(request)).get("offer") or {}
+        if offer.get("type") != "offer" or not isinstance(offer.get("sdp"), str):
+            raise web.HTTPBadRequest(text="expected an SDP offer")
+        if len(self.pages) + self.pending >= MAX_PAGES:
+            raise web.HTTPServiceUnavailable(text="too many open call pages; close one")
+        page_id, handle = secrets.token_hex(16), secrets.token_hex(6)  # the handle is public
+        self.pending += 1
+        try:
+            sess = self.new_session(lambda frame: self.calls.talk(handle, frame))
+            try:
+                sdp = await asyncio.wait_for(sess.answer(offer["sdp"]), 10)
+            except Exception as e:
+                await sess.close()
+                log.warning("browser offer failed: %s", e)
+                raise web.HTTPBadRequest(text="could not answer the offer") from e
+        finally:
+            self.pending -= 1
+        self.pages[page_id] = (handle, sess)
+        task = asyncio.create_task(self._watch(page_id, handle, sess))
+        self.watchers.add(task)  # held so it isn't garbage collected mid-call
+        task.add_done_callback(self.watchers.discard)
+        log.info("call page %s connected from %s", handle, request.remote)
+        return web.json_response(
+            {
+                "clientId": page_id,
+                "handle": handle,
+                "unlock": self.lock is not None,
+                "answer": {"type": "answer", "sdp": sdp},
+            }
+        )
+
+    async def _watch(self, page_id: str, handle: str, sess: Session) -> None:
+        """Forgets a page when its connection ends; closes one that never connects."""
+        try:
+            await asyncio.wait_for(sess.connected.wait(), 30)
+            await sess.done.wait()
+        except TimeoutError:
+            log.warning("call page %s never connected", handle)
+        await sess.close()
+        self.pages.pop(page_id, None)
+        await self.calls.peer_gone(handle)
+        log.info("call page %s disconnected", handle)
+
+    async def _page(self, request: web.Request) -> tuple[str, Session]:
+        if p := self.pages.get((await self._json(request)).get("clientId")):
+            return p
+        raise web.HTTPNotFound(text="unknown client; reload the page")
+
+    async def answer(self, request: web.Request) -> web.StreamResponse:
+        handle, sess = await self._page(request)
+        # Answering for a page whose media can't flow leaves the visitor talking to nobody.
+        if not sess.connected.is_set() or sess.done.is_set():
+            raise web.HTTPConflict(text="this page is not connected yet; wait a moment or reload")
+        await self._result(self.calls.answer(handle, sess))
+        if sess.done.is_set():  # dropped while the door was answering
+            await self._result(self.calls.hangup(handle))
+            raise web.HTTPConflict(text="connection lost while answering")
+        return web.Response(status=204)
+
+    async def hangup(self, request: web.Request) -> web.StreamResponse:
+        handle, _ = await self._page(request)
+        await self._result(self.calls.hangup(handle))
+        return web.Response(status=204)
+
+    async def unlock(self, request: web.Request) -> web.StreamResponse:
+        handle, _ = await self._page(request)
+        if self.lock is None:
+            raise web.HTTPNotFound(text="no lock is set up")
+        log.info("unlock requested by page %s", handle)
+        try:
+            await self.lock.unlock()
+        except Exception as e:  # Bluetooth failures come in many types
+            log.error("unlock failed: %r", e)
+            raise web.HTTPBadGateway(text="the lock did not respond; try again") from e
+        return web.Response(status=204)
+
+    @staticmethod
+    async def _result(coro: object) -> None:
+        """Maps call errors to statuses the page can show."""
+        try:
+            await coro
+        except (calls.AlreadyAnswered, calls.NoCall) as e:
+            raise web.HTTPConflict(text=str(e)) from e
+        except calls.NotYours as e:
+            raise web.HTTPForbidden(text=str(e)) from e
+        except (TimeoutError, OSError, ValueError) as e:
+            log.error("door request failed: %r", e)
+            raise web.HTTPBadGateway(text="the door did not respond") from e
