@@ -1,10 +1,9 @@
-# Phase 2 plan: doorbell alerts with an installable web app
+# Web Push plan: doorbell alerts with an installable web app
 
-Status: **draft, 2026-11-14; updated 2026-12-12.** Builds on Phase 1. Phones use the
-installable web app; there is no native app. Platform rules were checked on 2026-11-14
-(Chrome 157 on Android); the sources are at the end. Lines marked *(to test)* are
-inferred from documentation or Chromium source and are checked on a real phone in the
-slice that needs them.
+Phase 2 of the [roadmap](roadmap.md). Phones use the installable web app; there is no
+native app. Platform rules were checked on 2026-11-14 (Chrome 157 on Android); the
+sources are at the end. Lines marked *(to test)* are inferred from documentation or
+Chromium source and are checked on a real phone in the slice that needs them.
 
 ## 1. Goal
 
@@ -62,45 +61,29 @@ works. The others change to "Answered by …". An unanswered press shows a misse
   re-alert, no image, and the microphone is asked for again each session. Supported,
   but second-class.
 
-## 3. The prerequisite: a real certificate
+## 3. The prerequisite: a real certificate (done)
 
 Chrome refuses a service worker on any page with a certificate error, even after
-clicking through. Without a service worker there is no push and no install. Phase 1's
-self-signed certificate therefore can't work for this phase. Options, best first:
+clicking through, and without one there is no push and no install. So butler has a real
+Let's Encrypt certificate for `butler.example.com`, a public A record pointing at
+its LAN address, issued with DNS-01 through Cloudflare and renewed by certbot
+([deploy.md](deploy.md)). Nothing connects in from the internet, so CGNAT is fine.
 
-1. **A real hostname with a Let's Encrypt certificate (default).**
-   - A name you control, for example `butler.<your-domain>`, points at butler's LAN IP.
-     It can be a public A record to the private IP, or a record only in your router's
-     DNS.
-   - The certificate comes from Let's Encrypt's DNS-01 check. That needs an API token for
-     your DNS provider, and butler never has to be reachable from the internet.
-   - **Renewal must be automatic**: certificates last 90 days now, 64 from February 2027,
-     and 45 from February 2028.
-   - The router may block public names that resolve to private IPs (DNS rebinding
-     protection). OpenWrt and Fritz!Box need a one-line exception, or use a router-only
-     record.
-   - A phone using "Private DNS" with a custom provider skips the router.
-   - The hostname appears in public certificate logs, so pick a dull one.
-2. **Our own certificate authority, installed on each phone.** It works in Chrome, but
-   every phone needs a screen lock and the install steps, and Android then shows "network
-   may be monitored". Poor for elders.
-3. **Chrome's "Insecure origins treated as secure" flag** for `http://<lan-ip>`. Set by
-   hand per phone, and fragile. Only for trying things out on one phone.
+Rejected alternatives: our own certificate authority on each phone (needs a screen lock
+and install steps, and Android then shows "network may be monitored"), and Chrome's
+"Insecure origins treated as secure" flag (per phone, fragile; only for trying things on
+one phone before the certificate existed).
 
-Butler's host needs a fixed **LAN** address (a DHCP reservation on the router), because
-the name points at it. A static public IP is not needed: the home connection is behind
-CGNAT, and nothing in this phase connects in from the internet. The DNS-01 check is a
-TXT record at Cloudflare, and pushes go out from butler to the push services.
+Things that can still stop the name resolving: router DNS-rebinding protection (the
+router here passes private answers, checked 2026-11-14) and a phone's Private DNS set to a
+custom provider. The name is in public certificate logs.
 
 ## 4. butler
 
-### 4.1 Certificate files and a data directory
+### 4.1 A data directory
 
-- New flags:
-  - `--tls-cert` and `--tls-key`: the Let's Encrypt files. butler reloads them when they
-    change, so renewals need no restart.
-- Renewal is outside butler: Debian's `certbot` with its Cloudflare plugin (DNS-01) and
-  `certbot.timer` (decision D3).
+- `--tls-cert`/`--tls-key` with hot reload are done; renewal is Debian's certbot
+  (decision D3).
 - New option `--data` (mode 0700): the VAPID key and the push subscriptions. Every file
   holding a secret is mode 0600.
 
@@ -129,7 +112,7 @@ TXT record at Cloudflare, and pushes go out from butler to the push services.
 
 ### 4.3 Subscriptions
 
-- A small JSON file in `-data`, rewritten atomically. A handful of phones doesn't need
+- A small JSON file in `--data`, rewritten atomically. A handful of phones doesn't need
   SQLite yet. Each record holds the endpoint, its keys, the phone's name, when it was
   added, and its last success.
 - API (behind the existing login cookie and `X-Butler` header):
@@ -181,50 +164,24 @@ A task follows `Calls.subscribe()`:
 
 | # | Slice | Check |
 | --- | --- | --- |
-| 2.1 | Certificate: hostname, DNS record, certbot DNS-01, `--tls-cert`/`--tls-key` with reload | A phone opens `https://butler.<domain>:8443` with no warning; a call still works |
+| 2.1 | Certificate: hostname, DNS record, certbot DNS-01, `--tls-cert`/`--tls-key` with reload (**done**; a phone check at the door is still to do) | A phone opens `https://butler.example.com/` with no warning; a call still works |
 | 2.2 | Web app shell: manifest, icons, service worker, offline page, one-tap Answer | Installs on the home screen; opening it and answering a ring works |
 | 2.3 | `butler/push.py`, VAPID key, subscriptions, "Turn on alerts", test alert | RFC 8291 test vector passes; a test alert reaches a locked phone with Chrome closed; latency noted |
 | 2.4 | Doorbell alerts: ring, repeat, answered, missed; a tap opens the ringing call | At the door: two or three phones, locked, closed; alerts within ~5 s; one answers; others show "Answered by …"; unanswered press shows missed |
 | 2.5 | Phone setup guide (done once per phone, by you): install, alerts on, Pop on screen, ringtone, Do Not Disturb, Chrome battery "Unrestricted" (per brand) | Followed on each family phone |
 | Later | Missed-visitor snapshot (ISAPI picture as the notification image, after a read-only door check), call history | |
 
-**Progress (2026-11-14), slice 2.1:**
-- Done:
-  - butler serves `--tls-cert`/`--tls-key` and reloads them on renewal, with tests and a
-    local check.
-  - butler runs on the Proxmox server, not the Mac. [deploy.md](deploy.md) and
-    `deploy/` cover the container, the systemd unit (butler on port 443, sandboxed),
-    certbot and its deploy hook and the build and install scripts.
-    example.com's DNS is at Cloudflare, with no CAA record, and the router passes
-    private answers.
-- Waiting on you: the container and its reserved address, the Cloudflare DNS record and
-  token, then the first `certbot certonly` on the server.
-
-Slice 2.2 can start with the Chrome flag on one phone, before the certificate exists.
-Slices 2.3 and 2.4 need the real certificate.
-
-## 7. What I need from you
-
-- **A domain you control**, and which company runs its DNS (Cloudflare, Route 53, …).
-  The certificate check needs an API token that can edit that zone's DNS only. Keep it
-  outside git.
-- **Your router's make and model**, for the DNS rebinding exception or a local DNS
-  record.
-- **A fixed LAN address for butler's host** (DHCP reservation). CGNAT and no public IP
-  are fine for this phase.
-- **The phones:** which are Android (maker, model, version) and whether any are iPhones.
-
-## 8. Decisions (proposed defaults)
+## 7. Decisions
 
 | # | Question | Default | Why |
 | --- | --- | --- | --- |
-| D1 | Certificate | Let's Encrypt via DNS-01 on your domain | The only option that works on every phone with no per-phone steps |
-| D2 | Where the name resolves | Public A record to the LAN IP, plus a router exception if needed | Works on every phone, including ones with Private DNS. A router-only record hides the IP but breaks with custom Private DNS |
-| D3 | Renewal | Debian's certbot on its timer; butler reloads the files | Keeps ACME and DNS provider code out of butler. It can move inside later |
+| D1 | Certificate (decided) | Let's Encrypt via DNS-01 on example.com | The only option that works on every phone with no per-phone steps |
+| D2 | Where the name resolves (decided) | Public A record to the LAN IP | Works on every phone, including ones with Private DNS. A router-only record hides the IP but breaks with custom Private DNS |
+| D3 | Renewal (decided) | Debian's certbot on its timer; butler reloads the files | Keeps ACME and DNS provider code out of butler |
 | D4 | Re-alert while ringing | Every 10 s until answered or the door gives up | One notification sound is easy to miss |
 | D5 | Alerts away from home | Yes; tapping shows "You're not at home" | Push reaches the phone anywhere. Answering from away is Phase 4 |
 
-## 9. Risks to watch
+## 8. Risks to watch
 
 - **Phone makers' battery savers** can delay or drop pushes if Chrome is restricted
   (Xiaomi, Samsung, OnePlus are the worst). The setup sets Chrome's battery mode to
@@ -240,7 +197,7 @@ Slices 2.3 and 2.4 need the real certificate.
   aren't affected. Keep it that way.
 - **Android 17's local network permission** may later apply to Chrome itself *(to watch)*.
 
-## 10. Sources (checked 2026-11-14)
+## 9. Sources (checked 2026-11-14)
 
 - Service worker certificate rule: Chromium
   `content/browser/service_worker/service_worker_loader_helpers.cc`; installability:

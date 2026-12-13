@@ -418,8 +418,8 @@ Avoid `reject`: it beeps at the door 🔎.
 ## Sources
 
 - Two-way audio, registration styles, `responseType` and indoor → door calls: hands-on
-  tests on 2026-11-07 with the `kv8413-sip-lab` test tool (a sibling project of this
-  repo; see its README, "What we know so far" and "Recipe").
+  tests on 2026-10-25 to 2026-11-07 with a private SIP test tool and a listener at the
+  door; the bridge and duplicate-packet results with butler itself.
 - Indoor-station REGISTER with a `<regXML>` body and digest auth:
   https://www.pbxforums.com/threads/sip-register-based-on-regxml-how-can-i-do-that.5867 and
   pergolafabio's register script:

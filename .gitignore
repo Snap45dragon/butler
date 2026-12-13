@@ -12,10 +12,10 @@ google-services.json
 *.db-journal
 /data/
 
-# Raw SIP traces (-trace) stay local until reviewed; commit only redacted, curated copies.
-docs/captures/*.log
-# Recordings contain visitors' voices.
-docs/captures/*.wav
+# SIP traces (--trace) and recordings contain addresses and visitors' voices.
+*.log
+*.wav
+*.pcap
 
 # Build output and environments
 /bin/
@@ -24,6 +24,12 @@ __pycache__/
 *.egg-info/
 /build/
 
+# ESPHome build output
+deploy/esphome/.esphome/
+
 # Not part of the project
 .DS_Store
+.aw
 .aw_docs/
+.pytest_cache/
+.ruff_cache/

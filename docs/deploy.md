@@ -105,8 +105,8 @@ On the Mac, from the butler folder (once; it refuses to overwrite an existing fi
 deploy/new-secrets.sh
 ```
 
-Open `secrets.env` and set `CLOUDFLARE_API_TOKEN`. Add the lock's three values when you
-have them (the README's Unlock section says where Home Assistant keeps them).
+Open `secrets.env` and set `CLOUDFLARE_API_TOKEN`. Add the proxy address and the lock's
+three values when you have them ([yale-lock.md](yale-lock.md)).
 
 ## 4. Build on the Mac and copy to the server
 
@@ -238,7 +238,5 @@ certificate, and restarts butler on the new version.
 - **No Unlock button:** all of `BUTLER_PROXY_HOST`, `BUTLER_LOCK_ADDRESS`,
   `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT` must be set in `secrets.env` (then push it);
   butler refuses to start with only some of them.
-- **Unlock says the lock did not respond:** the log says why. `not in range of the
-  Bluetooth proxy` means the proxy hasn't heard the lock: move the proxy closer. Home
-  Assistant's own connection to the lock can also hold the lock's only Bluetooth
-  connection; butler and Home Assistant shouldn't both keep the lock connected.
+- **Unlock fails:** the log says why; see [yale-lock.md](yale-lock.md#troubleshooting).
+- **Choppy video:** see [architecture.md](architecture.md#media).
