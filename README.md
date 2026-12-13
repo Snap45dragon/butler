@@ -82,3 +82,7 @@ private; changing the token revokes every copy.
 ```bash
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).
