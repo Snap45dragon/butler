@@ -4,8 +4,8 @@
 #
 #   sh install.sh
 #
-# Running it again after building a new butler is safe: the settings, the
-# secrets and the certificate are kept, and a running butler is
+# Running it again after building a new butler is safe: the settings,
+# secrets and certificate are kept, and a running butler is
 # restarted on the new version.
 set -eu
 cd "$(dirname "$0")"
@@ -37,13 +37,9 @@ install -m 0755 install-cert apply-secrets /usr/local/lib/butler/
 install -d -m 0755 /etc/butler
 install -d -m 0750 -o root -g butler /etc/butler/tls
 
-# Settings: only the first time. Secrets come separately, from push-secrets.sh.
-if [ ! -e /etc/butler/butler.env ]; then
-	(umask 077 && cp butler.env.example /etc/butler/butler.env)
-	echo "install.sh: created /etc/butler/butler.env; set BUTLER_LOCAL_IP in it"
-fi
+# Settings and secrets come from secrets.env on the Mac, through push-secrets.sh.
 [ -e /etc/butler/secrets.env ] ||
-	echo "install.sh: no secrets yet; run deploy/push-secrets.sh root@<this server> on the Mac"
+	echo "install.sh: no settings yet; run deploy/push-secrets.sh root@<this server> on the Mac"
 
 
 install -m 0644 butler.service /etc/systemd/system/

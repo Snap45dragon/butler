@@ -36,12 +36,22 @@ def test_args_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_lock_settings_go_together(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(LOCK_ENV[0], "proxy.local")
+    monkeypatch.setenv("BUTLER_PROXY_HOST", "proxy.local")
+    assert parse_args(DOOR)  # the proxy alone doesn't set up the lock
+    monkeypatch.setenv("BUTLER_LOCK_ADDRESS", "AA:BB:CC:DD:EE:FF")
     with pytest.raises(SystemExit):
         parse_args(DOOR)
-    for k in LOCK_ENV[1:]:
+    for k in LOCK_ENV[2:]:
         monkeypatch.setenv(k, "1")
     assert parse_args(DOOR)
+
+
+def test_lock_needs_the_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    for k in LOCK_ENV[1:]:
+        monkeypatch.setenv(k, "1")
+    monkeypatch.delenv("BUTLER_PROXY_HOST", raising=False)
+    with pytest.raises(SystemExit):
+        parse_args(DOOR)
 
 
 def write_cert(folder: Path, name: str) -> tuple[Path, Path]:

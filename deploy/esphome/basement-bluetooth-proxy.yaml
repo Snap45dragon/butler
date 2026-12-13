@@ -2,12 +2,8 @@
 # Based on esphome/bluetooth-proxies m5stack/m5stack-atom-lite.yaml, with Wi-Fi swapped
 # for the Atom PoE's W5500 Ethernet chip. Butler connects to it on port 6053.
 #
-# The key and update password come from secrets.env; flash with flash.sh, which loads it.
-
-substitutions:
-  static_ip: 192.0.2.205
-  gateway: 192.0.2.1
-  subnet: 255.255.255.0
+# Its address, gateway, key and update password come from secrets.env; flash with
+# flash.sh, which loads it.
 
 esphome:
   name: basement-bluetooth-proxy
@@ -32,10 +28,10 @@ ethernet:
   clock_speed: 20MHz
   polling_interval: 10ms
   manual_ip:
-    static_ip: ${static_ip}
-    gateway: ${gateway}
-    subnet: ${subnet}
-    dns1: ${gateway}
+    static_ip: !env_var BUTLER_PROXY_HOST
+    gateway: !env_var PROXY_GATEWAY
+    subnet: 255.255.255.0
+    dns1: !env_var PROXY_GATEWAY
 
 api:
   encryption:

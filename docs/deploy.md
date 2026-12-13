@@ -14,7 +14,7 @@ Nothing connects in from the internet, so CGNAT is fine:
 Checked on 2026-11-14:
 - example.com's DNS is at Cloudflare and it has no CAA record, so Let's Encrypt
   may issue for it.
-- The router's DNS (192.0.2.1) returns private addresses for public names, so no
+- The router's DNS returns private addresses for public names, so no
   rebinding exception is needed.
 
 The files used here are in [`deploy/`](../deploy):
@@ -22,28 +22,28 @@ The files used here are in [`deploy/`](../deploy):
 | File | Job |
 | --- | --- |
 | `build.sh` | Run on the Mac. Packages butler as a Python wheel and gathers everything in `bin/deploy`. Needs only `python3` |
-| `install.sh` | Run on the server as root. Installs Python and certbot (with its Cloudflare plugin) from Debian, creates the `butler` user and folders, installs butler in `/opt/butler` (a Python environment; its libraries come from PyPI) and its service, and creates the settings file. Safe to run again for updates |
-| `new-secrets.sh` | Run once on the Mac. Creates `secrets.env`, the one file with every secret, with a random web token, proxy key and proxy update password |
+| `install.sh` | Run on the server as root. Installs Python and certbot (with its Cloudflare plugin) from Debian, creates the `butler` user and folders, installs butler in `/opt/butler` (a Python environment; its libraries come from PyPI) and its service. Safe to run again for updates |
+| `new-secrets.sh` | Run once on the Mac. Creates `secrets.env`, the one file with every address and secret, with a random web token, proxy key and proxy update password |
 | `push-secrets.sh` | Run on the Mac after every edit of `secrets.env`. Sends it over SSH to `apply-secrets` on the server |
-| `apply-secrets` | On the server. Splits the secrets: butler's into `/etc/butler/secrets.env`, the Cloudflare token into `/etc/butler/cloudflare.ini`; restarts butler |
+| `apply-secrets` | On the server. Splits the file: butler's settings and secrets into `/etc/butler/secrets.env`, the Cloudflare token into `/etc/butler/cloudflare.ini`; restarts butler |
 | `butler.service` | Runs butler as the `butler` user on port 443, sandboxed |
 | `install-cert` | certbot's deploy hook: copies the new certificate to `/etc/butler/tls`, readable by butler |
-| `butler.env.example` | The settings, installed as `/etc/butler/butler.env` |
+| `secrets.env.example` | The template for `secrets.env` |
 
 Where things live on the server:
 
 | Path | Owner, mode | What |
 | --- | --- | --- |
-| `/etc/butler/butler.env` | root, 600 | Door address, LAN address, hostname |
-| `/etc/butler/secrets.env` | root, 600 | Web token, proxy and lock (written by `apply-secrets`) |
+| `/etc/butler/secrets.env` | root, 600 | Door, LAN and proxy addresses, hostname, web token, lock (written by `apply-secrets`) |
 | `/etc/butler/cloudflare.ini` | root, 600 | The Cloudflare token (written by `apply-secrets`). Only certbot reads it; butler can't |
-
-**All secrets live in one file, `secrets.env` at the top of the butler folder on the
-Mac** (git-ignored). The server's copies are made from it; never edit them there. To
-change a secret, edit `secrets.env` and run `deploy/push-secrets.sh root@<server-ip>`.
-Keep a copy of `secrets.env` in your password manager.
 | `/etc/butler/tls/` | root:butler | `cert.pem` (644) and `key.pem` (640) |
 | `/etc/letsencrypt/` | root | certbot's account, certificates and renewal settings |
+
+**Every address and secret lives in one file, `secrets.env` at the top of the butler
+folder on the Mac** (git-ignored), so none of them are in the repository. The server's
+copies are made from it; never edit them there. To change something, edit `secrets.env`
+and run `deploy/push-secrets.sh root@<server-ip>`. Keep a copy of `secrets.env` in your
+password manager.
 
 ## 1. Create the container
 
@@ -52,7 +52,7 @@ In Proxmox, create a container (CT):
 - **Type:** unprivileged.
 - **Nesting:** on (Options → Features). butler's service sandbox needs it.
 - **Size:** 1 core, 512 MB of memory and 4 GB of disk are plenty.
-- **Network:** the bridge on the same LAN as the door (`vmbr0`, 192.0.2.x).
+- **Network:** the bridge on the same LAN as the door (`vmbr0`).
   - Use the wired network. It also removes the Wi-Fi packet loss seen on the Mac.
 
 Then in the router, **reserve the container's address** (a DHCP reservation).
@@ -105,8 +105,9 @@ On the Mac, from the butler folder (once; it refuses to overwrite an existing fi
 deploy/new-secrets.sh
 ```
 
-Open `secrets.env` and set `CLOUDFLARE_API_TOKEN`. Add the proxy address and the lock's
-three values when you have them ([yale-lock.md](yale-lock.md)).
+Open `secrets.env` and set the addresses (`BUTLER_DOOR`, `BUTLER_LOCAL_IP` = `<server-ip>`,
+and the proxy's) and `CLOUDFLARE_API_TOKEN`. Add the lock's three values when you have
+them ([yale-lock.md](yale-lock.md)).
 
 ## 4. Build on the Mac and copy to the server
 
@@ -133,14 +134,7 @@ ssh root@<server-ip>
 sh butler-deploy/install.sh
 ```
 
-Set the container's address in the settings. The door address and hostname are already
-filled in:
-
-```bash
-nano /etc/butler/butler.env
-```
-
-Then, back on the Mac, send the secrets:
+Then, back on the Mac, send the settings and secrets:
 
 ```bash
 deploy/push-secrets.sh root@<server-ip>

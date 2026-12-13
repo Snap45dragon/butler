@@ -36,7 +36,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 ```
 
 ```bash
-.venv/bin/butler --door 192.0.2.204:5065 --local-ip <this-machine-lan-ip>
+.venv/bin/butler --door <door-ip>:5065 --local-ip <this-machine-lan-ip>
 ```
 
 Open the link it prints, press **Start** and allow the microphone. Press a doorbell

@@ -1,10 +1,10 @@
 """butler: answers the KV8413 door station's calls in your browser, and
 unlocks the Yale lock.
 
-    python -m butler --door 192.0.2.204:5065 --local-ip 192.0.2.155
+    python -m butler --door <door-ip>:5065 --local-ip <this-machine-lan-ip>
 
 Then open the link it prints. Settings can also come from the environment
-(see deploy/butler.env.example); secrets only ever do.
+(see deploy/secrets.env.example); secrets only ever do.
 """
 
 import argparse
@@ -26,12 +26,14 @@ from .web import Server
 
 log = logging.getLogger("butler")
 env = os.environ.get
+# The lock is set up when its address is; then all of these are needed. The proxy host
+# alone doesn't enable it (the proxy's firmware reads it from the same file).
 LOCK_ENV = ("BUTLER_PROXY_HOST", "BUTLER_LOCK_ADDRESS", "BUTLER_LOCK_KEY", "BUTLER_LOCK_SLOT")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="butler", description=__doc__.split("\n\n")[0])
-    p.add_argument("--door", default=env("BUTLER_DOOR"), help="the door's SIP server, host:port (192.0.2.204:5065)")
+    p.add_argument("--door", default=env("BUTLER_DOOR"), help="the door's SIP server, host:5065")
     p.add_argument("--local-ip", default=env("BUTLER_LOCAL_IP"), help="this machine's LAN IP")
     p.add_argument("--sip-port", type=int, default=5060)
     p.add_argument("--media-port", type=int, default=40000, help="RTP port for audio; video uses the port 2 above")
@@ -43,14 +45,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--debug", action="store_true", help="verbose logging")
     a = p.parse_args(argv)
     if not a.door or ":" not in a.door:
-        p.error("--door must be host:port, e.g. 192.0.2.204:5065")
+        p.error("--door must be host:port, e.g. <door-ip>:5065")
     try:
         ipaddress.ip_address(a.local_ip or "")
     except ValueError:
         p.error(f"--local-ip must be this machine's LAN IP address, got {a.local_ip!r}")
     if bool(a.tls_cert) != bool(a.tls_key):
         p.error("--tls-cert and --tls-key go together")
-    if any(env(k) for k in LOCK_ENV) and not all(env(k) for k in LOCK_ENV):
+    if any(env(k) for k in LOCK_ENV[1:]) and not all(env(k) for k in LOCK_ENV):
         p.error("the lock needs all of " + ", ".join(LOCK_ENV))
     return a
 
