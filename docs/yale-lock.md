@@ -13,6 +13,21 @@ proxy's key, all kept in `secrets.env` ([deploy.md](deploy.md)):
 | `BUTLER_LOCK_KEY` | The lock's offline key (32 hex characters) |
 | `BUTLER_LOCK_SLOT` | The key's slot number |
 
+**When butler connects:** a Bluetooth connection to the lock takes about 1–2 s (finding
+it, connecting and opening a secure session with the key), while the unlock command
+itself is quick. So butler connects in the background as soon as the door starts
+ringing, without delaying the call, and keeps the connection alive (a light status read
+every 20 s, as the lock drops idle connections). Unlock then only sends the command. It
+disconnects as soon as the door is unlocked or the call ends. It doesn't stay connected
+between calls: a connected lock stops advertising, the Yale app can't reach it over
+Bluetooth, and it uses more battery. An Unlock with no connection (say, a second press
+after the first unlock) connects first.
+
+While a call is on, the call page shows a line with the lock's state: `connecting…`,
+then e.g. `locked, door closed` (from the lock's own notifications and the 20 s status
+read), `can't reach it, retrying…`, `unlocking…` and `unlocked`. It disappears when the
+call ends.
+
 The lock is set up when `BUTLER_LOCK_ADDRESS` is set; then the key, slot and proxy host
 are required too, and butler refuses to start without them.
 
@@ -111,10 +126,11 @@ folder, without installing anything on the server:
 .venv/bin/python -m butler.try_lock
 ```
 
-It connects to the proxy, waits to hear the lock, connects with the key (as Home
-Assistant does to check a key) and prints the lock's state, e.g. `lock: LOCKED, door:
-CLOSED`. It doesn't unlock. Add `--unlock` to also unlock the door, and `--debug` to see
-the Bluetooth libraries' log.
+It connects to the proxy, waits to hear the lock, prints the signal, connects with the
+key and prints how long that took and the lock's state, e.g. `connected in 1.7 s; lock:
+LOCKED, door: CLOSED`. It doesn't unlock. Add `--unlock` to then unlock, already
+connected as during a call, and see how long the command takes; `--debug` shows the
+Bluetooth libraries' log.
 
 ## Keeping the key valid
 

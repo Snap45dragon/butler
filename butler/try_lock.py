@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import pathlib
+import time
 
 from butler.lock import Lock
 
@@ -44,16 +45,14 @@ async def run(s: dict[str, str], unlock: bool) -> None:
         rssi = lock.signal()
         weak = " (weak: move the proxy closer, aim for -80 or more)" if rssi is not None and rssi < -85 else ""
         print(f"heard the lock: {device.name or device.address}, signal {rssi} dBm{weak}")
-        print("connecting with the key (up to 30 s)…")
-        lock.lock.set_ble_device(device)
-        async with asyncio.timeout(30):
-            await lock.lock.validate()  # how Home Assistant checks a lock's key
-        print(f"lock: {lock.lock.lock_status.name}, door: {lock.lock.door_status.name}")
-        if unlock:
+        print("connecting with the key…")
+        start = time.monotonic()
+        state, door = await lock.state()
+        print(f"connected in {time.monotonic() - start:.1f} s; lock: {state}, door: {door}")
+        if unlock:  # connected already, as during a call
+            start = time.monotonic()
             await lock.unlock()
-            print("unlock sent")
-            await asyncio.sleep(3)
-            print(f"lock: {lock.lock.lock_status.name}")
+            print(f"unlocked in {time.monotonic() - start:.1f} s")
     finally:
         await lock.stop()
 
@@ -71,7 +70,7 @@ def main() -> None:
     try:
         asyncio.run(run(s, a.unlock))
     except TimeoutError:
-        raise SystemExit("heard the lock but could not connect in 30 s; try --debug") from None
+        raise SystemExit("heard the lock but could not connect; try --debug") from None
     except LookupError as e:
         raise SystemExit(str(e)) from None
 

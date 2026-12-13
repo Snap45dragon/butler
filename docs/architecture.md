@@ -20,7 +20,7 @@ Yale lock ◀──Bluetooth── ESPHome proxy ◀──TCP 6053── lock �
 | `butler/calls.py` | One call at a time: ringing → answered → ended. First answer wins; door media goes to whoever answered |
 | `butler/bridge.py` | WebRTC session per page (aiortc). The door's PCMU and H.264 are handed over as encoded packets, without transcoding; the microphone is regrouped into 40 ms PCMU frames for the door |
 | `butler/web.py` | aiohttp: the call page (`static/`, plain JS, no build step), token → cookie sign-in, Server-Sent Events for call state, the answer / hang-up / unlock API |
-| `butler/lock.py` | The Yale lock via `yalexs-ble` (`PushLock.unlock`) through the ESPHome Bluetooth proxy (`bleak-esphome` + `habluetooth`, whose bleak client wrappers route connections through the proxy), as Home Assistant does |
+| `butler/lock.py` | The Yale lock via `yalexs-ble`'s `Lock` (connected while a call rings or is answered, disconnected after unlocking or the call ends) through the ESPHome Bluetooth proxy (`bleak-esphome` + `habluetooth`, whose bleak client wrappers route connections through the proxy), as Home Assistant does |
 | `butler/try_lock.py` | Tries the proxy, key and lock from a computer, without butler (`python -m butler.try_lock`) |
 | `butler/__main__.py` | Options (flags or environment), TLS certificate reload, wiring |
 
@@ -34,6 +34,9 @@ The door, notifier and unlocker are duck-typed (Protocols) so tests can fake the
 - Every end path (CANCEL, door BYE, our hang-up, the ring fallback timeout at 70 s) goes
   through one place that publishes the final state.
 - A page's microphone is sent to the door only while that page holds the call.
+- When the door rings, butler starts connecting to the lock in the background; it
+  disconnects when the call ends or the door is unlocked ([yale-lock.md](yale-lock.md)).
+  Meanwhile the call state carries the lock's state (`lock`), which pages show.
 
 ## Media
 

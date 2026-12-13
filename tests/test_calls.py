@@ -107,3 +107,38 @@ async def test_missed_call_and_peer_gone() -> None:
     assert c.door.hungup == []
     await c.peer_gone("alice")  # the person talking left: hang up
     assert c.door.hungup == ["c2"]
+
+
+class FakeLock:
+    def __init__(self) -> None:
+        self.prepared = self.released = 0
+
+    def prepare(self) -> None:
+        self.prepared += 1
+
+    def release(self) -> None:
+        self.released += 1
+
+
+@pytest.mark.parametrize("answered", [True, False])
+async def test_lock_connects_while_ringing_and_disconnects_at_the_end(answered: bool) -> None:
+    c = Calls()
+    c.door, c.lock = FakeDoor(), (lock := FakeLock())
+    c.door_ringing("c1", 2)
+    assert (lock.prepared, lock.released) == (1, 0)
+    if answered:
+        await c.answer("alice", FakePeer())
+    c.door_ended("c1", 2, "BYE")
+    assert (lock.prepared, lock.released) == (1, 1)
+
+
+async def test_lock_state_shows_only_during_a_call() -> None:
+    c = ringing()
+    q = c.subscribe()
+    c.lock_changed({"status": "connecting"})
+    assert c.state["lock"] == {"status": "connecting"} and q.get_nowait()["lock"] == {"status": "connecting"}
+    await c.answer("alice", FakePeer())
+    assert c.state["lock"] == {"status": "connecting"}  # kept when answered
+    c.door_ended("c1", 2, "BYE")
+    c.lock_changed({"status": "unlocked"})  # late news from the lock
+    assert "lock" not in c.state

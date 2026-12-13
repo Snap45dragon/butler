@@ -1,4 +1,7 @@
+import asyncio
+
 import pytest
+from yalexs_ble.const import DoorStatus, LockStatus
 
 from butler import lock as lock_module
 from butler.lock import Lock
@@ -19,26 +22,44 @@ class FakeManager:
         return type("Info", (), {"rssi": -70})() if self.device else None
 
 
-class FakePushLock:
-    """Like yalexs-ble's PushLock: commands fail until start() has run."""
+class FakeYale:
+    """yalexs-ble's Lock: commands need a connection, and one object serves one
+    connection (it keeps a dropped connection's state)."""
 
-    def __init__(self) -> None:
-        self.device, self.unlocked, self.running = None, False, False
+    def __init__(self, fails: list[int]) -> None:
+        self.connected, self.used, self.closed, self.fails = False, False, False, fails
+        self.connects = self.unlocks = self.pings = self.disconnects = 0
 
-    async def start(self) -> object:
-        self.running = True
-        return self.cancel
+    @property
+    def is_connected(self) -> bool:
+        return self.connected
 
-    def cancel(self) -> None:
-        self.running = False
+    async def connect(self) -> None:
+        assert not self.used, "a used yalexs-ble Lock was reconnected"
+        self.used = True
+        if self.fails[0]:
+            self.fails[0] -= 1
+            raise TimeoutError("no answer")
+        self.connects += 1
+        self.connected = True
 
-    def set_ble_device(self, device: object) -> None:
-        self.device = device
+    async def force_unlock(self) -> None:
+        assert self.connected
+        self.unlocks += 1
 
-    async def unlock(self) -> None:
-        if not self.running:
-            raise RuntimeError("Lock operation not possible because not running")
-        self.unlocked = True
+    async def lock_status(self) -> object:
+        assert self.connected
+        self.pings += 1
+        return type("Status", (), {"name": "LOCKED"})()
+
+    async def door_status(self) -> object:
+        return type("Status", (), {"name": "CLOSED"})()
+
+    async def disconnect(self) -> None:
+        self.closed = True
+        if self.connected:
+            self.disconnects += 1
+            self.connected = False
 
 
 class FakeProxy:
@@ -57,36 +78,92 @@ class FakeBluetoothManager:
 def make(monkeypatch: pytest.MonkeyPatch, device: object | None) -> Lock:
     monkeypatch.setattr(lock_module.habluetooth, "get_manager", lambda: FakeManager(device))
     monkeypatch.setattr(lock_module.habluetooth, "BluetoothManager", FakeBluetoothManager)
-    monkeypatch.setattr(lock_module.asyncio, "sleep", lambda s: _noop())
+    monkeypatch.setattr(lock_module, "FIND_INTERVAL", 0)
+    monkeypatch.setattr(lock_module, "KEEP_ALIVE", 0.01)
+    monkeypatch.setattr(lock_module, "RETRY", 0.01)
     lock = Lock("proxy.local", None, ADDRESS, "00" * 16, 1)
-    lock.lock, lock.proxy = FakePushLock(), FakeProxy()
+    lock.proxy, lock.fails, lock.made = FakeProxy(), [0], []
+
+    def new_yale() -> FakeYale:
+        lock.made.append(FakeYale(lock.fails))
+        return lock.made[-1]
+
+    lock.new_yale = new_yale
     return lock
 
 
-async def _noop() -> None:
-    return None
+def total(lock: Lock, name: str) -> int:
+    return sum(getattr(y, name) for y in lock.made)
 
 
-async def test_unlock_uses_the_device_the_proxy_heard(monkeypatch: pytest.MonkeyPatch) -> None:
+def connected(lock: Lock) -> bool:
+    return any(y.connected for y in lock.made)
+
+
+async def test_unlock_connects_unlocks_and_disconnects(monkeypatch: pytest.MonkeyPatch) -> None:
     lock = make(monkeypatch, device := object())
-    await lock.start()
     await lock.unlock()
-    assert lock.lock.device is device and lock.lock.unlocked
+    await lock.settled()
+    assert lock.device is device
+    assert (total(lock, "connects"), total(lock, "unlocks"), total(lock, "disconnects")) == (1, 1, 1)
+
+
+async def test_prepare_connects_in_the_background(monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = make(monkeypatch, object())
+    lock.prepare()
+    assert total(lock, "connects") == 0  # returns at once; the call isn't held up
+    await asyncio.sleep(0.005)
+    assert connected(lock)
+    await lock.unlock()  # only sends the command
+    await lock.settled()
+    assert (total(lock, "connects"), total(lock, "unlocks"), connected(lock)) == (1, 1, False)
+
+
+async def test_release_disconnects_and_stops_holding(monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = make(monkeypatch, object())
+    lock.prepare()
+    await asyncio.sleep(0.005)
+    lock.release()
+    await lock.settled()
+    await asyncio.sleep(0.03)
+    assert (connected(lock), total(lock, "connects"), total(lock, "disconnects")) == (False, 1, 1)
+
+
+async def test_each_connection_uses_a_fresh_lock_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A reused yalexs-ble Lock keeps the dropped connection's state: AuthError (GATT 133).
+    lock = make(monkeypatch, object())
+    for _ in range(2):  # two calls, each unlocking
+        lock.prepare()
+        await asyncio.sleep(0.005)
+        await lock.unlock()
+        await lock.settled()
+    assert len(lock.made) == 2 and total(lock, "unlocks") == 2 and not connected(lock)
+
+
+async def test_holding_keeps_alive_and_reconnects(monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = make(monkeypatch, object())
+    lock.fails[0] = 1  # the first try fails
+    lock.prepare()
+    await asyncio.sleep(0.05)
+    assert connected(lock) and total(lock, "pings") > 0  # pinged so the lock doesn't drop it
+    assert lock.made[0].closed  # the failed try was closed
+    lock.made[-1].connected = False  # the lock dropped the connection
+    await asyncio.sleep(0.05)
+    assert connected(lock) and total(lock, "connects") == 2
+    await lock.stop()
+    assert not connected(lock)
 
 
 async def test_unlock_out_of_range(monkeypatch: pytest.MonkeyPatch) -> None:
     lock = make(monkeypatch, None)
-    await lock.start()
     with pytest.raises(LookupError):
         await lock.unlock()
-    assert not lock.lock.unlocked
+    assert lock.made == []
 
 
-async def test_stop_stops_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_state(monkeypatch: pytest.MonkeyPatch) -> None:
     lock = make(monkeypatch, object())
-    await lock.start()
-    await lock.stop()
-    assert not lock.lock.running
+    assert await lock.state() == ("LOCKED", "CLOSED")
 
 
 async def test_start_routes_lock_connections_through_the_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,9 +192,42 @@ async def test_find_waits_for_a_weak_lock(monkeypatch: pytest.MonkeyPatch) -> No
     # At about -90 dBm the proxy can take tens of seconds to hear the lock.
     lock = make(monkeypatch, device := object())
     answers = iter([None] * 40 + [device])
-    monkeypatch.setattr(
-        lock_module.habluetooth,
-        "get_manager",
-        lambda: type("M", (), {"async_ble_device_from_address": lambda self, a, c: next(answers)})(),
-    )
+    manager = type("M", (), {"async_ble_device_from_address": lambda self, a, c: next(answers)})()
+    monkeypatch.setattr(lock_module.habluetooth, "get_manager", lambda: manager)
     assert await lock.find() is device
+
+
+async def test_reports_the_lock_state_during_a_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = make(monkeypatch, object())
+    lock.on_status = (seen := []).append
+    lock.prepare()
+    assert seen == [{"status": "connecting"}]
+    await asyncio.sleep(0.005)
+    assert seen[-1] == {"status": "connected", "lock": "LOCKED", "door": "CLOSED"}
+    lock.pushed([LockStatus.UNLOCKED, DoorStatus.OPENED])  # the lock notifies changes
+    assert seen[-1] == {"status": "connected", "lock": "UNLOCKED", "door": "OPENED"}
+    await lock.unlock()
+    assert {"status": "unlocking", "lock": "UNLOCKED", "door": "OPENED"} in seen
+    assert seen[-1]["status"] == "unlocked"  # stays shown while the call goes on
+    lock.release()  # the call ended
+    await lock.settled()
+    assert seen[-1] is None
+
+
+async def test_reports_retrying(monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = make(monkeypatch, object())
+    lock.on_status = (seen := []).append
+    lock.fails[0] = 1
+    lock.prepare()
+    await asyncio.sleep(0.05)
+    assert {"status": "retrying"} in seen and seen[-1]["status"] == "connected"
+    await lock.stop()
+
+
+async def test_no_reports_outside_a_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = make(monkeypatch, object())
+    lock.on_status = (seen := []).append
+    await lock.unlock()
+    lock.pushed([LockStatus.LOCKED])
+    await lock.settled()
+    assert seen == []

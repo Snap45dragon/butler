@@ -125,7 +125,9 @@ async def run(a: argparse.Namespace) -> None:
 
     calls = Calls()
     door = calls.door = Door(a.door, a.local_ip, calls, sip_port=a.sip_port, audio_port=a.media_port, trace=a.trace)
-    lock = make_lock()
+    lock = calls.lock = make_lock()
+    if lock:
+        lock.on_status = calls.lock_changed
     server = Server(calls, token, lock=lock)
     cert = Certificate(a.tls_cert, a.tls_key) if a.tls_cert else None
 

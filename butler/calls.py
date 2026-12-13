@@ -36,6 +36,11 @@ class Door(Protocol):
     def send_audio(self, frame: bytes) -> None: ...
 
 
+class Lock(Protocol):
+    def prepare(self) -> None: ...  # connect in the background
+    def release(self) -> None: ...  # disconnect
+
+
 class Peer(Protocol):
     def send_audio(self, pkt: bytes) -> None: ...
     def send_video(self, pkt: bytes) -> None: ...
@@ -50,6 +55,7 @@ class Calls:
 
     def __init__(self) -> None:
         self.door: Door | None = None  # set once the door exists: each needs the other
+        self.lock: Lock | None = None  # connected while a call rings or is answered
         self.state: dict = {"status": "idle", "since": now()}
         self.holder = ""  # the page handle holding the call
         self.peer: Peer | None = None  # set while answering too
@@ -83,6 +89,8 @@ class Calls:
             "since": now(),
             "last": self.state.get("last"),
         }
+        if self.lock:
+            self.lock.prepare()  # so Unlock only has to send the command
         self._publish()
 
     def door_ended(self, call_id: str, button: int, reason: str) -> None:
@@ -94,7 +102,16 @@ class Calls:
             last["answeredBy"] = self.state["answeredBy"]
         self.state = {"status": "idle", "since": now(), "last": last}
         self.holder, self.peer = "", None
+        if self.lock:
+            self.lock.release()
         log.info("call ended: button %d, %s (%s)", button, last["outcome"], reason)
+        self._publish()
+
+    def lock_changed(self, status: dict | None) -> None:
+        """The lock's state while a call is on; see lock.Lock.status."""
+        if self.state["status"] == "idle":
+            return  # late news after the call ended
+        self.state = {k: v for k, v in self.state.items() if k != "lock"} | ({"lock": status} if status else {})
         self._publish()
 
     def door_audio(self, pkt: bytes) -> None:

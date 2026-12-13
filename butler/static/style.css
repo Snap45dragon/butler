@@ -5,6 +5,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.4 system
 main { max-width: 960px; margin: 0 auto; padding: 16px; }
 .status { font-size: 2rem; font-weight: 700; margin: 24px 0 8px; }
 .note { color: var(--muted); }
+.lock { font-weight: 600; margin: 0 0 8px; }
 video { width: 100%; background: #000; border-radius: 8px; }
 .actions { display: flex; gap: 16px; flex-wrap: wrap; margin: 24px 0; }
 .big { flex: 1 1 200px; min-height: 96px; font-size: 2rem; font-weight: 700; border: 0; border-radius: 16px; cursor: pointer; }

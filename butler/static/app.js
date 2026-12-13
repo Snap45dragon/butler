@@ -161,6 +161,29 @@ function render(s) {
     setStatus('No one at the door');
   }
   if (s.status !== 'idle') setNote('');
+  showLock(s.status !== 'idle' && s.lock);
+}
+
+// The Yale lock's state, only while a call is on.
+const LOCK_WORDS = {
+  LOCKED: 'locked', UNLOCKED: 'unlocked', LOCKING: 'locking', UNLOCKING: 'unlocking',
+  JAMMED: 'jammed', SECUREMODE: 'locked (secure mode)', UNLATCHED: 'unlatched', UNLATCHING: 'unlatching',
+};
+const DOOR_WORDS = { CLOSED: 'door closed', OPENED: 'door open', AJAR: 'door ajar' };
+
+function showLock(lock) {
+  $('lock').hidden = !lock;
+  if (!lock) return;
+  const state = [LOCK_WORDS[lock.lock], DOOR_WORDS[lock.door]].filter(Boolean).join(', ');
+  const text = {
+    connecting: 'connecting…',
+    connected: state || 'connected',
+    retrying: "can't reach it, retrying…",
+    unlocking: 'unlocking…',
+    unlocked: 'unlocked',
+  }[lock.status] ?? lock.status;
+  const open = lock.status === 'unlocked' || lock.lock === 'UNLOCKED';
+  $('lock').textContent = (open ? '🔓' : '🔒') + ' Lock: ' + text;
 }
 
 // A two-tone chime every 2 s while ringing.
