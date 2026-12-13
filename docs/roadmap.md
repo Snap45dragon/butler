@@ -1,9 +1,10 @@
 # Roadmap
 
-**Goal:** when a visitor presses one of the door's 4 buttons, the family's phones ring.
+**Goal:** when a visitor presses one of the door's 4 buttons, the household's phones ring.
 Anyone can answer, see the visitor, talk both ways, and unlock the Yale door. The first to
 answer wins; the others stop ringing. Unanswered calls become a missed-call notice.
-Elders use it, so it must be trivially simple. No Hik-Connect, Home Assistant or go2rtc.
+Non-technical people use it, so it must be trivially simple. No Hik-Connect, Home
+Assistant or go2rtc.
 
 ## Phase 1: doorbell on the LAN — built, door-tested
 

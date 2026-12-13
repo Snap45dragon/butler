@@ -23,7 +23,7 @@ Yale lock.
 | [docs/kv8413-findings.md](docs/kv8413-findings.md) | How the KV8413 behaves: SIP modes, quirks, two-way audio, ISAPI, integration options |
 | [docs/decisions/0001-call-audio-path.md](docs/decisions/0001-call-audio-path.md) | Why calls use the door's SIP media and not go2rtc or ISAPI |
 | [docs/secrets.md](docs/secrets.md) | The one `secrets.env` file: what's in it, how to create, change and push it |
-| [docs/deploy.md](docs/deploy.md) | Running it on a Proxmox container with a Let's Encrypt certificate, and where secrets live |
+| [docs/deploy.md](docs/deploy.md) | Running it in a Proxmox container with a Let's Encrypt certificate, and where secrets live |
 | [docs/yale-lock.md](docs/yale-lock.md) | The Bluetooth proxy hardware and firmware, and getting the lock's offline key |
 | [docs/roadmap.md](docs/roadmap.md) | Phases, status and what's left |
 | [docs/web-push-plan.md](docs/web-push-plan.md) | Plan and platform research for the installable app and push alerts |

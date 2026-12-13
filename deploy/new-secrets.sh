@@ -1,6 +1,6 @@
 #!/bin/sh
 # new-secrets.sh creates secrets.env, the one file holding every butler secret, with a
-# random web token, proxy key and proxy update password. Run once on the Mac:
+# random web token, proxy key and proxy update password. Run once on your computer:
 #
 #   deploy/new-secrets.sh
 #

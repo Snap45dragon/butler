@@ -37,9 +37,9 @@ install -m 0755 install-cert apply-secrets /usr/local/lib/butler/
 install -d -m 0755 /etc/butler
 install -d -m 0750 -o root -g butler /etc/butler/tls
 
-# Settings and secrets come from secrets.env on the Mac, through push-secrets.sh.
+# Settings and secrets come from secrets.env on your computer, through push-secrets.sh.
 [ -e /etc/butler/secrets.env ] ||
-	echo "install.sh: no settings yet; run deploy/push-secrets.sh root@<this server> on the Mac"
+	echo "install.sh: no settings yet; run deploy/push-secrets.sh root@<this server> on your computer"
 
 
 install -m 0644 butler.service /etc/systemd/system/

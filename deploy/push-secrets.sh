@@ -1,7 +1,7 @@
 #!/bin/sh
 # push-secrets.sh sends secrets.env to the server over SSH, where apply-secrets splits
 # it: butler's values to /etc/butler/secrets.env, the Cloudflare token to
-# /etc/butler/cloudflare.ini. Run on the Mac after install.sh and after every edit:
+# /etc/butler/cloudflare.ini. Run on your computer after install.sh and after every edit:
 #
 #   deploy/push-secrets.sh root@<server-ip>
 set -eu

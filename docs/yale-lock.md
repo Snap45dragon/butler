@@ -23,7 +23,7 @@ networked over PoE Ethernet, with a static address (`BUTLER_PROXY_HOST`, gateway
 `PROXY_GATEWAY`, both in `secrets.env`). Ethernet keeps the
 ESP32's radio free for Bluetooth.
 
-**Firmware:** [`deploy/esphome/basement-bluetooth-proxy.yaml`](../deploy/esphome/basement-bluetooth-proxy.yaml),
+**Firmware:** [`deploy/esphome/bluetooth-proxy.yaml`](../deploy/esphome/bluetooth-proxy.yaml),
 based on ESPHome's ready-made `m5stack-atom-lite.yaml` with Wi-Fi replaced by Ethernet.
 
 - The Atom PoE's W5500 is on SPI: CLK G22, CS G19, MISO G23, MOSI G33 (M5Stack's Atom
@@ -39,7 +39,7 @@ based on ESPHome's ready-made `m5stack-atom-lite.yaml` with Wi-Fi replaced by Et
   happens by itself after 10 failed boots), and **Factory reset** clears saved settings
   (almost nothing here, since the IP and key are built into the firmware).
 
-**Flashing** (on the Mac, with ESPHome installed: `pipx install esphome`, or set
+**Flashing** (on your computer, with ESPHome installed: `pipx install esphome`, or set
 `ESPHOME` to its path):
 
 ```bash
@@ -47,7 +47,7 @@ deploy/esphome/flash.sh
 ```
 
 - The first time, over USB: the firmware has no Wi-Fi, so take the Atom off the PoE base,
-  plug it into the Mac and pick the `/dev/cu.usbserial-…` port.
+  plug it into your computer and pick its serial port (on macOS `/dev/cu.usbserial-…`).
 - After that, over the network: the same command updates it in about a minute.
 - The encryption key can't be read back from the device. If `secrets.env` is lost,
   generate a new key and reflash over USB.

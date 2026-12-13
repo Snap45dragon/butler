@@ -7,7 +7,7 @@ Chromium source and are checked on a real phone in the slice that needs them.
 
 ## 1. Goal
 
-When a visitor presses a button, every family phone gets a doorbell notification within
+When a visitor presses a button, every phone in the household gets a doorbell notification within
 seconds, even when it is locked and the browser is closed. Tapping it opens butler's
 call page, installed as an app on the home screen, with a big **Answer** button. The
 other phones' notifications change to "Answered by …". If nobody answers, they show a
@@ -65,7 +65,7 @@ works. The others change to "Answered by …". An unanswered press shows a misse
 
 Chrome refuses a service worker on any page with a certificate error, even after
 clicking through, and without one there is no push and no install. So butler has a real
-Let's Encrypt certificate for `butler.example.com`, a public A record pointing at
+Let's Encrypt certificate for a name on your own domain, a public A record pointing at
 its LAN address, issued with DNS-01 through Cloudflare and renewed by certbot
 ([deploy.md](deploy.md)). Nothing connects in from the internet, so CGNAT is fine.
 
@@ -74,8 +74,7 @@ and install steps, and Android then shows "network may be monitored"), and Chrom
 "Insecure origins treated as secure" flag (per phone, fragile; only for trying things on
 one phone before the certificate existed).
 
-Things that can still stop the name resolving: router DNS-rebinding protection (the
-router here passes private answers, checked 2026-11-14) and a phone's Private DNS set to a
+Things that can still stop the name resolving: router DNS-rebinding protection and a phone's Private DNS set to a
 custom provider. The name is in public certificate logs.
 
 ## 4. butler
@@ -129,7 +128,7 @@ A task follows `Calls.subscribe()`:
 | --- | --- | --- |
 | A new call rings | `ring`, Urgency high, TTL 30 s, Topic `door` | "Someone is at the door", "Button 2 · 15:02". Action: Answer |
 | Still ringing, every 10 s (up to the door's 65 s) | `ring` again | Same, `renotify` so it sounds again (D4) |
-| Answered | `answered`, Urgency high | "Answered by Mum's phone", silent |
+| Answered | `answered`, Urgency high | "Answered by Alex's phone", silent |
 | Missed | `missed` | "Missed visitor at 15:02 (button 2)" |
 
 - No push when an answered call ends. The "Answered by" notification already replaced
@@ -175,7 +174,7 @@ A task follows `Calls.subscribe()`:
 
 | # | Question | Default | Why |
 | --- | --- | --- | --- |
-| D1 | Certificate (decided) | Let's Encrypt via DNS-01 on example.com | The only option that works on every phone with no per-phone steps |
+| D1 | Certificate (decided) | Let's Encrypt via DNS-01 on your domain | The only option that works on every phone with no per-phone steps |
 | D2 | Where the name resolves (decided) | Public A record to the LAN IP | Works on every phone, including ones with Private DNS. A router-only record hides the IP but breaks with custom Private DNS |
 | D3 | Renewal (decided) | Debian's certbot on its timer; butler reloads the files | Keeps ACME and DNS provider code out of butler |
 | D4 | Re-alert while ringing | Every 10 s until answered or the door gives up | One notification sound is easy to miss |

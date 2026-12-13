@@ -1,7 +1,7 @@
-# Deploy butler on the Proxmox server
+# Deploy butler on a Proxmox server
 
-butler runs as a service in a small container. Phones open
-`https://butler.example.com/`, which has a free Let's Encrypt certificate that
+butler runs as a service in a small Debian container. Phones open
+`https://butler.example.com/` (a name on your own domain), which has a free Let's Encrypt certificate that
 renews itself. A valid certificate is what lets phones install the page as an app and
 get notifications; a self-signed one can't do that, even after clicking through.
 
@@ -11,20 +11,23 @@ Nothing connects in from the internet, so CGNAT is fine:
 - `butler.example.com` points at the container's home network address, which only
   works at home.
 
-Checked on 2026-11-14:
-- example.com's DNS is at Cloudflare and it has no CAA record, so Let's Encrypt
-  may issue for it.
-- The router's DNS returns private addresses for public names, so no
-  rebinding exception is needed.
+What you need:
+- A domain whose DNS is at Cloudflare. Its CAA record, if any, must allow Let's Encrypt
+  (`dig +short CAA example.com`).
+- A router whose DNS returns private addresses for public names. Some routers block
+  that (DNS rebinding protection; OpenWrt and Fritz!Box need a one-line exception).
+
+Below, `example.com` stands for your domain and `butler.example.com` for butler's name
+(`BUTLER_HOST`).
 
 The files used here are in [`deploy/`](../deploy):
 
 | File | Job |
 | --- | --- |
-| `build.sh` | Run on the Mac. Packages butler as a Python wheel and gathers everything in `bin/deploy`. Needs only `python3` |
+| `build.sh` | Run on your computer. Packages butler as a Python wheel and gathers everything in `bin/deploy`. Needs only `python3` |
 | `install.sh` | Run on the server as root. Installs Python and certbot (with its Cloudflare plugin) from Debian, creates the `butler` user and folders, installs butler in `/opt/butler` (a Python environment; its libraries come from PyPI) and its service. Safe to run again for updates |
-| `new-secrets.sh` | Run once on the Mac. Creates `secrets.env`, the one file with every address and secret, with a random web token, proxy key and proxy update password |
-| `push-secrets.sh` | Run on the Mac after every edit of `secrets.env`. Sends it over SSH to `apply-secrets` on the server |
+| `new-secrets.sh` | Run once on your computer. Creates `secrets.env`, the one file with every address and secret, with a random web token, proxy key and proxy update password |
+| `push-secrets.sh` | Run on your computer after every edit of `secrets.env`. Sends it over SSH to `apply-secrets` on the server |
 | `apply-secrets` | On the server. Splits the file: butler's settings and secrets into `/etc/butler/secrets.env`, the Cloudflare token into `/etc/butler/cloudflare.ini`; restarts butler |
 | `butler.service` | Runs butler as the `butler` user on port 443, sandboxed |
 | `install-cert` | certbot's deploy hook: copies the new certificate to `/etc/butler/tls`, readable by butler |
@@ -40,7 +43,7 @@ Where things live on the server:
 | `/etc/letsencrypt/` | root | certbot's account, certificates and renewal settings |
 
 **Every address and secret lives in one file, `secrets.env` at the top of the butler
-folder on the Mac** (git-ignored), so none of them are in the repository. The server's
+folder on your computer** (git-ignored), so none of them are in the repository. The server's
 copies are made from it; never edit them there. To change something, edit `secrets.env`
 and run `deploy/push-secrets.sh root@<server-ip>`. Keep a copy of `secrets.env` in your
 password manager. Details: [secrets.md](secrets.md).
@@ -53,7 +56,7 @@ In Proxmox, create a container (CT):
 - **Nesting:** on (Options → Features). butler's service sandbox needs it.
 - **Size:** 1 core, 512 MB of memory and 4 GB of disk are plenty.
 - **Network:** the bridge on the same LAN as the door (`vmbr0`).
-  - Use the wired network. It also removes the Wi-Fi packet loss seen on the Mac.
+  - Use the wired network. It also removes the Wi-Fi packet loss and duplicates.
 
 Then in the router, **reserve the container's address** (a DHCP reservation).
 Everything below calls it `<server-ip>`.
@@ -76,7 +79,7 @@ Go to example.com → DNS → Records → Add record:
 | IPv4 address | `<server-ip>` |
 | Proxy status | **DNS only** (grey cloud). Cloudflare can't proxy to a home address |
 
-Check from the Mac:
+Check from your computer:
 
 ```bash
 dig +short butler.example.com
@@ -99,7 +102,7 @@ certbot needs DNS Edit to write the temporary TXT record; Zone Read lets it find
 The token can't touch your other domains or your account settings, and you can roll or
 delete it in Cloudflare at any time. It is shown only once: put it in `secrets.env` now.
 
-On the Mac, from the butler folder (once; it refuses to overwrite an existing file):
+On your computer, from the butler folder (once; it refuses to overwrite an existing file):
 
 ```bash
 deploy/new-secrets.sh
@@ -109,9 +112,9 @@ Open `secrets.env` and set the addresses (`BUTLER_DOOR`, `BUTLER_LOCAL_IP` = `<s
 and the proxy's) and `CLOUDFLARE_API_TOKEN`. Add the lock's three values when you have
 them ([yale-lock.md](yale-lock.md)).
 
-## 4. Build on the Mac and copy to the server
+## 4. Build on your computer and copy to the server
 
-From the butler folder on the Mac:
+From the butler folder:
 
 ```bash
 deploy/build.sh
@@ -134,7 +137,7 @@ ssh root@<server-ip>
 sh butler-deploy/install.sh
 ```
 
-Then, back on the Mac, send the settings and secrets:
+Then, back on your computer, send the settings and secrets:
 
 ```bash
 deploy/push-secrets.sh root@<server-ip>
@@ -158,7 +161,7 @@ the cause before retrying: Let's Encrypt allows 5 failed checks per hour.
 
 ## 7. Start butler
 
-**Stop butler on the Mac first.** Both copies would register the same buttons with the
+**Stop any other copy of butler first.** Both copies would register the same buttons with the
 door, and the door would ring whichever registered last.
 
 ```bash
@@ -177,8 +180,7 @@ Look for:
 - `open this link to use butler: https://butler.example.com/?t=$BUTLER_WEB_TOKEN`.
 - The four button registrations.
 - `Bluetooth proxy connected`, if the lock is set up.
-  - The token isn't written to the log. It's `BUTLER_WEB_TOKEN` in `secrets.env` on
-    the Mac.
+  - The token isn't written to the log. It's `BUTLER_WEB_TOKEN` in `secrets.env`.
 
 On each phone, on home Wi-Fi, open `https://butler.example.com/?t=<token>`. There
 should be no certificate warning. Then press a doorbell button.
@@ -206,7 +208,7 @@ the timer's last runs.
 
 ## Updating butler
 
-On the Mac:
+On your computer:
 
 ```bash
 deploy/build.sh && scp -r bin/deploy root@<server-ip>:butler-deploy
@@ -226,7 +228,7 @@ certificate, and restarts butler on the new version.
 - **The door doesn't ring:**
   - Check the four registrations in `journalctl -u butler`.
   - The door must reach `<server-ip>` on UDP 5060.
-  - Make sure butler isn't also running on the Mac.
+  - Make sure butler isn't also running elsewhere.
 - **butler doesn't start and the log says `No such file or directory` for
   `/etc/butler/tls/cert.pem`:** the certificate isn't there yet. Run step 6.
 - **No Unlock button:** all of `BUTLER_PROXY_HOST`, `BUTLER_LOCK_ADDRESS`,

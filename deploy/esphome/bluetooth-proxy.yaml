@@ -2,12 +2,13 @@
 # Based on esphome/bluetooth-proxies m5stack/m5stack-atom-lite.yaml, with Wi-Fi swapped
 # for the Atom PoE's W5500 Ethernet chip. Butler connects to it on port 6053.
 #
-# Its address, gateway, key and update password come from secrets.env; flash with
-# flash.sh, which loads it.
+# Its name, address, gateway, key and update password come from secrets.env; flash
+# with flash.sh, which loads it.
 
 esphome:
-  name: basement-bluetooth-proxy
-  friendly_name: Basement Bluetooth Proxy
+  # From PROXY_NAME and PROXY_FRIENDLY_NAME in secrets.env, with these defaults.
+  name: !env_var PROXY_NAME bluetooth-proxy
+  friendly_name: !env_var PROXY_FRIENDLY_NAME Bluetooth Proxy
   min_version: 2025.11.0
 
 esp32:

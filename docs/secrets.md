@@ -1,11 +1,11 @@
 # Secrets and site settings
 
-Every address and secret butler needs lives in **one file on the Mac: `secrets.env`** at
+Every address and secret butler needs lives in **one file on your computer: `secrets.env`** at
 the top of the butler folder. Git ignores it and it's readable only by you, so nothing
 private is in the repository. Everything else is made from it:
 
 ```
-secrets.env (Mac, the original)
+secrets.env (your computer, the original)
 ├── push-secrets.sh ──SSH──▶ apply-secrets (server)
 │                               ├── /etc/butler/secrets.env   BUTLER_* lines, loaded by butler.service
 │                               └── /etc/butler/cloudflare.ini the Cloudflare token, read only by certbot
@@ -26,13 +26,15 @@ The template, with a comment on every line, is
 | `BUTLER_HOST` | The certificate's name, e.g. `butler.example.com` | butler |
 | `BUTLER_PROXY_HOST` | The Bluetooth proxy's static address | butler, proxy firmware |
 | `PROXY_GATEWAY` | The router, the proxy's gateway and DNS | proxy firmware |
+| `PROXY_NAME`, `PROXY_FRIENDLY_NAME` | The proxy's device name and display name (optional) | proxy firmware |
 | `BUTLER_WEB_TOKEN` | The secret in the call page link | butler |
 | `CLOUDFLARE_API_TOKEN` | certbot's DNS token ([deploy.md](deploy.md), step 3) | certbot only |
 | `BUTLER_PROXY_KEY` | The proxy's API encryption key | butler, proxy firmware |
 | `PROXY_OTA_PASSWORD` | The proxy's firmware-update password | proxy firmware |
 | `BUTLER_LOCK_ADDRESS`, `BUTLER_LOCK_KEY`, `BUTLER_LOCK_SLOT` | The Yale lock ([yale-lock.md](yale-lock.md)); all three or none | butler |
 
-One `KEY=value` per line, with no spaces or quotes around the value.
+One `KEY=value` per line, with no spaces or quotes around the value (except a quoted
+`PROXY_FRIENDLY_NAME`, which only the proxy's flash reads).
 
 ## First time
 
