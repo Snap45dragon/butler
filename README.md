@@ -68,7 +68,7 @@ private; changing the token revokes every copy.
 
 | Path | What |
 | --- | --- |
-| `butler/` | The service: `sip.py`, `door.py`, `calls.py`, `bridge.py`, `web.py`, `lock.py`, `__main__.py`, and the page in `static/` |
+| `butler/` | The service: `sip.py`, `door.py`, `calls.py`, `bridge.py`, `web.py`, `lock.py`, `try_lock.py` (a lock check), `__main__.py`, and the page in `static/` |
 | `tests/` | pytest suite (the door, browser and lock are faked) |
 | `deploy/` | Build and install scripts, the systemd unit, the certbot hook, the secrets tooling |
 | `deploy/esphome/` | The Bluetooth proxy's ESPHome config and flash script |

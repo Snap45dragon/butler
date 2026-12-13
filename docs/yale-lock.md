@@ -82,22 +82,39 @@ qm create 9000 --name ha-temp --memory 4096 --cores 2 --net0 virtio,bridge=vmbr0
 2. Settings → Devices & services → Add integration → **ESPHome**: `<proxy-ip>` and
    `BUTLER_PROXY_KEY`.
 3. Add integration → **Yale**, and sign in with the Yale Home account.
-4. **Yale Access Bluetooth** then appears for the lock by itself, with the key loaded. If
-   it doesn't, check the lock is in range of the proxy and reload the Yale integration.
-5. In the VM's Console, type `login`, then:
+4. **Yale Access Bluetooth** then appears by itself, with the key loaded, for each lock the
+   proxy can hear (an account can have several locks; only those in Bluetooth range show
+   up). Add the one butler should open. If it doesn't appear, check it's in range of the
+   proxy and reload the Yale integration.
+5. In the VM's Console, type `login`, then list every lock's values by name:
 
    ```bash
-   grep -A12 '"domain": "yalexs_ble"' /mnt/data/supervisor/homeassistant/.storage/core.config_entries
+   docker exec homeassistant python3 -c "import json; [print(e['title'], e['data']['address'], e['data']['key'], e['data']['slot']) for e in json.load(open('/config/.storage/core.config_entries'))['data']['entries'] if e['domain'] == 'yalexs_ble']"
    ```
 
-   `address`, `key` and `slot` are `BUTLER_LOCK_ADDRESS`, `BUTLER_LOCK_KEY` and
-   `BUTLER_LOCK_SLOT`.
+   Each line is one lock: its name as in the Yale app, then `BUTLER_LOCK_ADDRESS`,
+   `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT`. butler opens one lock; take the line for
+   the door it answers.
 6. Delete it all. It holds the Yale sign-in, and it must not stay connected to the proxy
    or the lock while butler uses them:
 
    ```bash
    qm stop 9000 && qm destroy 9000 --purge && rm /var/lib/vz/template/haos_ova-18.4.qcow2
    ```
+
+## Checking the lock from your computer
+
+With the three values in `secrets.env`, try the proxy, the key and the lock from the butler
+folder, without installing anything on the server:
+
+```bash
+.venv/bin/python -m butler.try_lock
+```
+
+It connects to the proxy, waits to hear the lock, connects with the key (as Home
+Assistant does to check a key) and prints the lock's state, e.g. `lock: LOCKED, door:
+CLOSED`. It doesn't unlock. Add `--unlock` to also unlock the door, and `--debug` to see
+the Bluetooth libraries' log.
 
 ## Keeping the key valid
 
@@ -120,8 +137,12 @@ client identity.
 
 ## Troubleshooting
 
+- **Check outside butler first:** `.venv/bin/python -m butler.try_lock` (above) shows
+  which step fails without a server install.
 - **`not in range of the Bluetooth proxy`:** the proxy hasn't heard the lock's
-  advertisements. Move the proxy closer.
+  advertisements in 30 s. `try_lock` prints the signal: around -90 dBm most
+  advertisements are lost (measured: heard after 2.5 to 55 s); move the proxy closer
+  until it's -80 dBm or better.
 - **The lock doesn't respond:** another client (Home Assistant, the phone app) may hold the
   lock's only Bluetooth connection. Don't run Home Assistant against the same lock or
   proxy.
