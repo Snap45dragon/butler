@@ -1,0 +1,67 @@
+# Bluetooth proxy for the Yale lock: M5Stack Atom Lite (ESP32-PICO) on an Atom PoE base.
+# Based on esphome/bluetooth-proxies m5stack/m5stack-atom-lite.yaml, with Wi-Fi swapped
+# for the Atom PoE's W5500 Ethernet chip. Butler connects to it on port 6053 using the
+# api_key below (BUTLER_PROXY_KEY).
+#
+# Secrets live in secrets.yaml next to this file (git-ignored); see secrets.yaml.example.
+
+substitutions:
+  static_ip: 192.0.2.205
+  gateway: 192.0.2.1
+  subnet: 255.255.255.0
+
+esphome:
+  name: basement-bluetooth-proxy
+  friendly_name: Basement Bluetooth Proxy
+  min_version: 2025.11.0
+
+esp32:
+  board: m5stack-atom
+  variant: esp32
+  framework:
+    type: esp-idf
+
+# Atom PoE pin map (docs.m5stack.com/en/atom/atom_poe): CLK G22, CS G19, MISO G23, MOSI G33.
+# The base wires no interrupt or reset pin, so the W5500 is polled. 20 MHz is the speed
+# reported to work reliably on this kit.
+ethernet:
+  type: W5500
+  clk_pin: GPIO22
+  mosi_pin: GPIO33
+  miso_pin: GPIO23
+  cs_pin: GPIO19
+  clock_speed: 20MHz
+  polling_interval: 10ms
+  manual_ip:
+    static_ip: ${static_ip}
+    gateway: ${gateway}
+    subnet: ${subnet}
+    dns1: ${gateway}
+
+api:
+  encryption:
+    key: !secret api_key
+
+logger:
+
+ota:
+  - platform: esphome
+    id: ota_esphome
+    password: !secret ota_password
+
+# Default scan parameters, as ESPHome recommends for Ethernet proxies.
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+bluetooth_proxy:
+  active: true
+
+button:
+  - platform: safe_mode
+    id: button_safe_mode
+    name: Safe Mode Boot
+
+  - platform: factory_reset
+    id: factory_reset_btn
+    name: Factory reset

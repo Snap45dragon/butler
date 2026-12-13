@@ -55,8 +55,10 @@ on the command line):
 
 Home Assistant keeps the lock's address, key and slot in
 `config/.storage/core.config_entries`, in the `yalexs_ble` entry's `data`. The proxy's
-key is `api: encryption: key` in its ESPHome YAML. Anyone with the page link can unlock
-the door, so keep the link private; changing `BUTLER_WEB_TOKEN` revokes every copy.
+key is `api_key` in its ESPHome secrets. The proxy's firmware config (M5Stack Atom Lite on
+an Atom PoE base) is `deploy/esphome/basement-bluetooth-proxy.yaml`. Anyone with the page
+link can unlock the door, so keep the link private; changing `BUTLER_WEB_TOKEN` revokes
+every copy.
 
 ## Deploy
 
