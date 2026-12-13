@@ -5,7 +5,7 @@
 #   sh install.sh
 #
 # Running it again after building a new butler is safe: the settings, the
-# certificate and the Cloudflare token are kept, and a running butler is
+# secrets and the certificate are kept, and a running butler is
 # restarted on the new version.
 set -eu
 cd "$(dirname "$0")"
@@ -32,17 +32,19 @@ apt-get install -yq python3 python3-venv certbot python3-certbot-dns-cloudflare
 /opt/butler/bin/pip install --quiet butler-*.whl
 
 install -d -m 0755 /usr/local/lib/butler
-install -m 0755 install-cert /usr/local/lib/butler/
+install -m 0755 install-cert apply-secrets /usr/local/lib/butler/
 
 install -d -m 0755 /etc/butler
 install -d -m 0750 -o root -g butler /etc/butler/tls
 
-# Settings: only the first time, with a new random web token.
+# Settings: only the first time. Secrets come separately, from push-secrets.sh.
 if [ ! -e /etc/butler/butler.env ]; then
-	token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-	(umask 077 && sed "s/^BUTLER_WEB_TOKEN=.*/BUTLER_WEB_TOKEN=$token/" butler.env.example >/etc/butler/butler.env)
-	echo "install.sh: created /etc/butler/butler.env; set BUTLER_LOCAL_IP (and the lock) in it"
+	(umask 077 && cp butler.env.example /etc/butler/butler.env)
+	echo "install.sh: created /etc/butler/butler.env; set BUTLER_LOCAL_IP in it"
 fi
+[ -e /etc/butler/secrets.env ] ||
+	echo "install.sh: no secrets yet; run deploy/push-secrets.sh root@<this server> on the Mac"
+
 
 install -m 0644 butler.service /etc/systemd/system/
 systemctl daemon-reload

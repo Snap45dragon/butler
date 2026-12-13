@@ -1,4 +1,5 @@
 # Secrets: never commit
+/secrets.env
 secrets*.yaml
 *.secret
 .env

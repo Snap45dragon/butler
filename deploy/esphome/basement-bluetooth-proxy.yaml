@@ -1,9 +1,8 @@
 # Bluetooth proxy for the Yale lock: M5Stack Atom Lite (ESP32-PICO) on an Atom PoE base.
 # Based on esphome/bluetooth-proxies m5stack/m5stack-atom-lite.yaml, with Wi-Fi swapped
-# for the Atom PoE's W5500 Ethernet chip. Butler connects to it on port 6053 using the
-# api_key below (BUTLER_PROXY_KEY).
+# for the Atom PoE's W5500 Ethernet chip. Butler connects to it on port 6053.
 #
-# Secrets live in secrets.yaml next to this file (git-ignored); see secrets.yaml.example.
+# The key and update password come from secrets.env; flash with flash.sh, which loads it.
 
 substitutions:
   static_ip: 192.0.2.205
@@ -40,14 +39,14 @@ ethernet:
 
 api:
   encryption:
-    key: !secret api_key
+    key: !env_var BUTLER_PROXY_KEY
 
 logger:
 
 ota:
   - platform: esphome
     id: ota_esphome
-    password: !secret ota_password
+    password: !env_var PROXY_OTA_PASSWORD
 
 # Default scan parameters, as ESPHome recommends for Ethernet proxies.
 esp32_ble_tracker:

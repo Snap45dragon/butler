@@ -14,5 +14,5 @@ rm -rf "$out"
 mkdir -p "$out"
 cd "$root"
 python3 -m pip wheel --quiet --no-deps --wheel-dir "$out" .
-cp deploy/install.sh deploy/install-cert deploy/butler.env.example deploy/butler.service "$out/"
+cp deploy/install.sh deploy/install-cert deploy/apply-secrets deploy/butler.env.example deploy/butler.service "$out/"
 echo "build.sh: packaged butler in bin/deploy"

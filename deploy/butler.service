@@ -1,5 +1,5 @@
 # butler, the doorbell service. Installed by install.sh; settings live in
-# /etc/butler/butler.env.
+# /etc/butler/butler.env, secrets in /etc/butler/secrets.env (from push-secrets.sh).
 [Unit]
 Description=Butler doorbell
 Wants=network-online.target
@@ -9,6 +9,7 @@ After=network-online.target
 User=butler
 Group=butler
 EnvironmentFile=/etc/butler/butler.env
+EnvironmentFile=/etc/butler/secrets.env
 # The door, LAN address, hostname, token and lock come from the environment file.
 ExecStart=/opt/butler/bin/butler --listen :443 --tls-cert /etc/butler/tls/cert.pem --tls-key /etc/butler/tls/key.pem
 Restart=on-failure

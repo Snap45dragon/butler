@@ -22,7 +22,10 @@ The files used here are in [`deploy/`](../deploy):
 | File | Job |
 | --- | --- |
 | `build.sh` | Run on the Mac. Packages butler as a Python wheel and gathers everything in `bin/deploy`. Needs only `python3` |
-| `install.sh` | Run on the server as root. Installs Python and certbot (with its Cloudflare plugin) from Debian, creates the `butler` user and folders, installs butler in `/opt/butler` (a Python environment; its libraries come from PyPI) and its service, and creates the settings file with a random web token. Safe to run again for updates |
+| `install.sh` | Run on the server as root. Installs Python and certbot (with its Cloudflare plugin) from Debian, creates the `butler` user and folders, installs butler in `/opt/butler` (a Python environment; its libraries come from PyPI) and its service, and creates the settings file. Safe to run again for updates |
+| `new-secrets.sh` | Run once on the Mac. Creates `secrets.env`, the one file with every secret, with a random web token, proxy key and proxy update password |
+| `push-secrets.sh` | Run on the Mac after every edit of `secrets.env`. Sends it over SSH to `apply-secrets` on the server |
+| `apply-secrets` | On the server. Splits the secrets: butler's into `/etc/butler/secrets.env`, the Cloudflare token into `/etc/butler/cloudflare.ini`; restarts butler |
 | `butler.service` | Runs butler as the `butler` user on port 443, sandboxed |
 | `install-cert` | certbot's deploy hook: copies the new certificate to `/etc/butler/tls`, readable by butler |
 | `butler.env.example` | The settings, installed as `/etc/butler/butler.env` |
@@ -31,8 +34,14 @@ Where things live on the server:
 
 | Path | Owner, mode | What |
 | --- | --- | --- |
-| `/etc/butler/butler.env` | root, 600 | Door address, LAN address, hostname, web token, lock key |
-| `/etc/butler/cloudflare.ini` | root, 600 | The Cloudflare token. Only certbot reads it; butler can't |
+| `/etc/butler/butler.env` | root, 600 | Door address, LAN address, hostname |
+| `/etc/butler/secrets.env` | root, 600 | Web token, proxy and lock (written by `apply-secrets`) |
+| `/etc/butler/cloudflare.ini` | root, 600 | The Cloudflare token (written by `apply-secrets`). Only certbot reads it; butler can't |
+
+**All secrets live in one file, `secrets.env` at the top of the butler folder on the
+Mac** (git-ignored). The server's copies are made from it; never edit them there. To
+change a secret, edit `secrets.env` and run `deploy/push-secrets.sh root@<server-ip>`.
+Keep a copy of `secrets.env` in your password manager.
 | `/etc/butler/tls/` | root:butler | `cert.pem` (644) and `key.pem` (640) |
 | `/etc/letsencrypt/` | root | certbot's account, certificates and renewal settings |
 
@@ -88,7 +97,16 @@ Cloudflare → My Profile → API Tokens → Create Token → **Custom token**:
 
 certbot needs DNS Edit to write the temporary TXT record; Zone Read lets it find the zone.
 The token can't touch your other domains or your account settings, and you can roll or
-delete it in Cloudflare at any time. Copy it for step 5. It is shown only once.
+delete it in Cloudflare at any time. It is shown only once: put it in `secrets.env` now.
+
+On the Mac, from the butler folder (once; it refuses to overwrite an existing file):
+
+```bash
+deploy/new-secrets.sh
+```
+
+Open `secrets.env` and set `CLOUDFLARE_API_TOKEN`. Add the lock's three values when you
+have them (the README's Unlock section says where Home Assistant keeps them).
 
 ## 4. Build on the Mac and copy to the server
 
@@ -115,20 +133,20 @@ ssh root@<server-ip>
 sh butler-deploy/install.sh
 ```
 
-Set the container's address in the settings, and the lock's five `BUTLER_PROXY_*` and
-`BUTLER_LOCK_*` values (the README's Unlock section says where Home Assistant keeps
-them). The door address and hostname are already filled in, and so is a random web
-token:
+Set the container's address in the settings. The door address and hostname are already
+filled in:
 
 ```bash
 nano /etc/butler/butler.env
 ```
 
-Save the Cloudflare token without it going into the shell history:
+Then, back on the Mac, send the secrets:
 
 ```bash
-read -rsp 'Cloudflare token: ' TOKEN && echo && (umask 077 && printf 'dns_cloudflare_api_token = %s\n' "$TOKEN" > /etc/butler/cloudflare.ini) && unset TOKEN
+deploy/push-secrets.sh root@<server-ip>
 ```
+
+It should print `updated /etc/butler/secrets.env` and `updated /etc/butler/cloudflare.ini`.
 
 ## 6. Get the first certificate
 
@@ -165,11 +183,8 @@ Look for:
 - `open this link to use butler: https://butler.example.com/?t=$BUTLER_WEB_TOKEN`.
 - The four button registrations.
 - `Bluetooth proxy connected`, if the lock is set up.
-  - The token isn't written to the log. It's in `/etc/butler/butler.env`:
-
-```bash
-grep BUTLER_WEB_TOKEN /etc/butler/butler.env
-```
+  - The token isn't written to the log. It's `BUTLER_WEB_TOKEN` in `secrets.env` on
+    the Mac.
 
 On each phone, on home Wi-Fi, open `https://butler.example.com/?t=<token>`. There
 should be no certificate warning. Then press a doorbell button.
@@ -203,7 +218,7 @@ On the Mac:
 deploy/build.sh && scp -r bin/deploy root@<server-ip>:butler-deploy
 ```
 
-On the server, `sh butler-deploy/install.sh`. It keeps the settings, token and
+On the server, `sh butler-deploy/install.sh`. It keeps the settings, secrets and
 certificate, and restarts butler on the new version.
 
 ## Troubleshooting
@@ -221,8 +236,8 @@ certificate, and restarts butler on the new version.
 - **butler doesn't start and the log says `No such file or directory` for
   `/etc/butler/tls/cert.pem`:** the certificate isn't there yet. Run step 6.
 - **No Unlock button:** all of `BUTLER_PROXY_HOST`, `BUTLER_LOCK_ADDRESS`,
-  `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT` must be set; butler refuses to start with only
-  some of them.
+  `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT` must be set in `secrets.env` (then push it);
+  butler refuses to start with only some of them.
 - **Unlock says the lock did not respond:** the log says why. `not in range of the
   Bluetooth proxy` means the proxy hasn't heard the lock: move the proxy closer. Home
   Assistant's own connection to the lock can also hold the lock's only Bluetooth
