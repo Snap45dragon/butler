@@ -43,7 +43,7 @@ Where things live on the server:
 folder on the Mac** (git-ignored), so none of them are in the repository. The server's
 copies are made from it; never edit them there. To change something, edit `secrets.env`
 and run `deploy/push-secrets.sh root@<server-ip>`. Keep a copy of `secrets.env` in your
-password manager.
+password manager. Details: [secrets.md](secrets.md).
 
 ## 1. Create the container
 
