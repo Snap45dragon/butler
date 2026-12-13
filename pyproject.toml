@@ -20,11 +20,13 @@ butler = "butler.__main__:main"
 requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["butler"]
+# butler/static holds the web page; setuptools treats the folder as a package, so it is
+# listed (through find) to ship its files.
+[tool.setuptools.packages.find]
+include = ["butler*"]
 
 [tool.setuptools.package-data]
-butler = ["static/*"]
+"butler.static" = ["*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
