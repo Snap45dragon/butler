@@ -77,6 +77,39 @@ async def test_sign_in() -> None:
     await client.close()
 
 
+@pytest.mark.parametrize(
+    "path, kind",
+    [
+        ("/manifest.webmanifest", "application/manifest+json"),
+        ("/sw.js", "text/javascript"),
+        ("/offline.html", "text/html"),
+        ("/icon-192.png", "image/png"),
+        ("/icon-512.png", "image/png"),
+        ("/app.js", "text/javascript"),
+    ],
+)
+async def test_app_files_need_no_sign_in(path: str, kind: str) -> None:
+    client, _ = await client_for()
+    res = await client.get(path)
+    assert res.status == 200 and res.content_type == kind
+    await client.close()
+
+
+async def test_manifest_icons_exist() -> None:
+    client, _ = await client_for()
+    manifest = await (await client.get("/manifest.webmanifest")).json(content_type=None)
+    assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+    for icon in manifest["icons"]:
+        assert (await client.get(icon["src"])).status == 200
+    await client.close()
+
+
+async def test_visits_renew_the_cookie(signed_in) -> None:
+    client, _ = signed_in
+    res = await client.get("/")
+    assert res.status == 200 and f"Max-Age={400 * 24 * 3600}" in res.headers["Set-Cookie"]
+
+
 async def test_posts_need_the_header(signed_in) -> None:
     client, _ = signed_in
     assert (await client.post("/api/connect", json={})).status == 403

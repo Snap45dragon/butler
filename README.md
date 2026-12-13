@@ -40,8 +40,10 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/butler --door <door-ip>:5065 --local-ip <this-machine-lan-ip>
 ```
 
-Open the link it prints, press **Start** and allow the microphone. Press a doorbell
-button: the page rings; press **Answer** to talk, **Hang up** to end. Only one copy of
+Open the link it prints and allow the microphone; the page connects by itself. Press a
+doorbell button: the page rings; press **Answer** to talk, **Hang up** to end. On an
+Android phone, **Install Butler on this phone** (or Chrome's menu → *Install app*) adds
+it to the home screen; the sign-in lasts 400 days and renews each time it opens. Only one copy of
 butler may run at a time: the door rings whichever registered last.
 
 On a phone, the microphone needs HTTPS with a real certificate (`--tls-cert` and

@@ -139,21 +139,24 @@ A task follows `Calls.subscribe()`:
 
 ## 5. The web app
 
-- **Manifest** (`manifest.webmanifest`):
+- **Manifest** (`manifest.webmanifest`, built in 2.2):
   - Name "Butler", display `standalone`, start URL `/`.
-  - 192 px and 512 px PNG icons and a monochrome badge.
+  - 192 px and 512 px PNG icons (drawn from `static/icon.svg`; the 512 px one is also
+    the maskable icon). The monochrome badge comes with 2.3.
 - **Service worker** (`sw.js`):
-  - `push` shows the notification from the payload. `notificationclick` focuses the open
-    window or opens `/`.
-  - It caches a small offline page: away from home, the call page can't load, so the
-    page says "You're not at home" with the last alert.
+  - Built in 2.2: it caches a small offline page ("You're not at home"), used when
+    butler can't be reached. It never caches the call page or the API.
+  - Comes in 2.3: `push` shows the notification from the payload; `notificationclick`
+    focuses the open window or opens `/`. The offline page will add the last alert.
 - **Page changes:**
   - **Turn on doorbell alerts:** asks for notification permission and the phone's name,
     subscribes, and sends a test alert. Status shows "Alerts on".
-  - **One-tap Answer:** if the page hasn't started yet (opened from a notification),
-    Answer does start, connect and answer in one tap. Phase 1 needed Start first.
+  - **One-tap Answer (built in 2.2):** the page connects as soon as it opens; Answer
+    waits for the connection if needed, so one tap answers. The Start button is gone.
+    The ring tone needs the first tap only if Chrome holds the sound.
   - The page still asks for the microphone before playing the door's audio.
-- **Login:** the shared token link, as in Phase 1. The cookie is `SameSite=Strict`. That
+- **Login:** the shared token link, as in Phase 1. The cookie lasts 400 days (Chrome's
+  maximum) and renews on every visit, so an installed app stays signed in. It is `SameSite=Strict`. That
   should be sent when a notification opens the installed app *(to test)*; if not, use
   `Lax`. Per-phone tokens wait until there is a reason.
 - **CSP:** unchanged (`default-src 'self'`), which already allows the worker and the
@@ -164,7 +167,7 @@ A task follows `Calls.subscribe()`:
 | # | Slice | Check |
 | --- | --- | --- |
 | 2.1 | Certificate: hostname, DNS record, certbot DNS-01, `--tls-cert`/`--tls-key` with reload (**done**; a phone check at the door is still to do) | A phone opens `https://butler.example.com/` with no warning; a call still works |
-| 2.2 | Web app shell: manifest, icons, service worker, offline page, one-tap Answer | Installs on the home screen; opening it and answering a ring works |
+| 2.2 | Web app shell: manifest, icons, service worker, offline page, one-tap Answer (**built**; checked in desktop Chrome, a phone install is still to do) | Installs on the home screen; opening it and answering a ring works |
 | 2.3 | `butler/push.py`, VAPID key, subscriptions, "Turn on alerts", test alert | RFC 8291 test vector passes; a test alert reaches a locked phone with Chrome closed; latency noted |
 | 2.4 | Doorbell alerts: ring, repeat, answered, missed; a tap opens the ringing call | At the door: two or three phones, locked, closed; alerts within ~5 s; one answers; others show "Answered by …"; unanswered press shows missed |
 | 2.5 | Phone setup guide (done once per phone, by you): install, alerts on, Pop on screen, ringtone, Do Not Disturb, Chrome battery "Unrestricted" (per brand) | Followed on each family phone |

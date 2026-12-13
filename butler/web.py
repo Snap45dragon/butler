@@ -17,6 +17,18 @@ from .bridge import Session
 log = logging.getLogger("butler.web")
 STATIC = Path(__file__).with_name("static")
 COOKIE = "butler"
+COOKIE_AGE = 400 * 24 * 3600  # Chrome's maximum; renewed on every visit so an installed app stays signed in
+# Served without the cookie: they hold no secrets, and the browser fetches the
+# manifest and its icons without cookies.
+OPEN_FILES = {
+    "app.js": "text/javascript",
+    "style.css": "text/css",
+    "sw.js": "text/javascript",
+    "manifest.webmanifest": "application/manifest+json",
+    "offline.html": "text/html",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+}
 MAX_PAGES = 8
 CSP = "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -53,8 +65,7 @@ class Server:
         self.app.add_routes(
             [
                 web.get("/", self.page),
-                web.get("/app.js", self.file),
-                web.get("/style.css", self.file),
+                *(web.get(f"/{name}", self.file) for name in OPEN_FILES),
                 web.get("/api/events", self.authed(self.events)),
                 web.post("/api/connect", self.authed(self.connect)),
                 web.post("/api/answer", self.authed(self.answer)),
@@ -72,15 +83,19 @@ class Server:
         if t := request.query.get("t"):
             if not self._valid(t):
                 raise web.HTTPUnauthorized(text="This link is not valid. Use the link printed by butler.")
-            res = web.HTTPSeeOther("/")
-            res.set_cookie(COOKIE, t, max_age=30 * 24 * 3600, httponly=True, samesite="Strict", secure=request.secure)
-            raise res
-        if not self._valid(request.cookies.get(COOKIE)):
+            raise self._sign_in(web.HTTPSeeOther("/"), t, request)
+        if not self._valid(t := request.cookies.get(COOKIE)):
             raise web.HTTPUnauthorized(text="Open the link printed by butler to use this page.")
-        return web.FileResponse(STATIC / "index.html")
+        return self._sign_in(web.FileResponse(STATIC / "index.html"), t, request)
+
+    @staticmethod
+    def _sign_in(res: web.StreamResponse, token: str, request: web.Request) -> web.StreamResponse:
+        res.set_cookie(COOKIE, token, max_age=COOKIE_AGE, httponly=True, samesite="Strict", secure=request.secure)
+        return res
 
     async def file(self, request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(STATIC / request.path.lstrip("/"))
+        name = request.path.lstrip("/")
+        return web.FileResponse(STATIC / name, headers={"Content-Type": OPEN_FILES[name]})
 
     def authed(self, handler: Callable) -> Callable:
         """Requires the cookie, and for POSTs the X-Butler header: a cross-site

@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f5fbf">
 <title>Door</title>
-<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main>
@@ -13,16 +16,16 @@
   <p id="lock" class="lock" hidden></p>
   <video id="video" autoplay playsinline hidden></video>
   <div class="actions">
-    <button id="start" type="button" class="big">Start</button>
     <button id="answer" type="button" class="big answer" hidden>Answer</button>
     <button id="hangup" type="button" class="big hangup" hidden>Hang up</button>
     <button id="unlock" type="button" class="big unlock" hidden>Unlock</button>
   </div>
+  <button id="install" type="button" class="install" hidden>Install Butler on this phone</button>
   <details>
     <summary>Connection details</summary>
     <pre id="stats"></pre>
   </details>
 </main>
-<script src="app.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>

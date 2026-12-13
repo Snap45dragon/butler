@@ -21,8 +21,9 @@ Plan and platform research: [web-push-plan.md](web-push-plan.md).
 
 - **Done:** HTTPS with `--tls-cert`/`--tls-key` and hot reload; the Proxmox deployment
   with certbot DNS-01 through Cloudflare ([deploy.md](deploy.md)).
-- **Next:** web app shell (manifest, service worker, one-tap Answer), then
-  `butler/push.py` (Web Push with VAPID, no Firebase), then ring / answered / missed
+- **Built, phone check to do:** web app shell (manifest, icons, service worker with an
+  offline page, the page connects on open, one-tap Answer, install button).
+- **Next:** `butler/push.py` (Web Push with VAPID, no Firebase), then ring / answered / missed
   alerts and a per-phone setup guide.
 - **Done when:** two or three Android phones (locked, browser closed) get the alert within
   ~5 s, one answers from it, and the others show who answered.

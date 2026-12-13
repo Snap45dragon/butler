@@ -14,3 +14,5 @@ video { width: 100%; background: #000; border-radius: 8px; }
 .unlock { background: #1f5fbf; color: #fff; }
 details { color: var(--muted); font-size: 0.9rem; }
 pre { white-space: pre-wrap; }
+.install { display: block; margin: 0 0 24px; padding: 12px 16px; font-size: 1rem; border: 1px solid var(--muted); border-radius: 12px; background: none; color: var(--fg); cursor: pointer; }
+.logo { display: block; margin: 48px 0 0; border-radius: 20px; }

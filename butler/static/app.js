@@ -2,7 +2,8 @@
 
 // The call page: rings when a button is pressed at the door, answers, shows
 // the visitor and carries both directions of audio. The WebRTC connection is
-// made when the page starts, so answering is instant.
+// made as soon as the page opens, so one tap on Answer is enough, even when
+// the app was just opened from a notification.
 
 const $ = (id) => document.getElementById(id);
 let clientId = null; // secret: proves this page's requests
@@ -12,13 +13,15 @@ let micStream = null;
 let micTrack = null;
 let micDenied = false;
 let reconnecting = false;
-let audio = null; // AudioContext for the ring tone, unlocked by the Start tap
+let audio = null; // AudioContext for the ring tone
 let ringTimer = null;
+let ready = null; // resolves once this page's first connection is made
+let installPrompt = null;
 
-$('start').addEventListener('click', () => start().catch((err) => fail(err)));
-$('answer').addEventListener('click', () => act('/api/answer'));
+$('answer').addEventListener('click', answer);
 $('hangup').addEventListener('click', () => act('/api/hangup'));
 $('unlock').addEventListener('click', unlock);
+$('install').addEventListener('click', install);
 
 function setStatus(text) { $('status').textContent = text; }
 function setNote(text) { $('note').textContent = text; $('note').hidden = !text; }
@@ -26,10 +29,15 @@ function fail(err) { setStatus('Something went wrong'); setNote(err.message + ' 
 
 
 async function start() {
-  $('start').hidden = true;
   setStatus('Connecting…');
   audio = new AudioContext();
-  await connect();
+  // Chrome may hold sound until the first tap; an installed app usually may play at once.
+  if (audio.state === 'suspended') {
+    setNote('Tap the screen once to turn on the ring sound.');
+    document.addEventListener('pointerdown', () => audio.resume().then(() => setNote('')), { once: true });
+  }
+  ready = connect();
+  await ready;
   const events = new EventSource('api/events');
   events.onmessage = (e) => render(JSON.parse(e.data));
   events.onerror = () => setNote('Lost contact with butler, retrying…');
@@ -114,8 +122,33 @@ async function post(path, body) {
     headers: { 'Content-Type': 'application/json', 'X-Butler': '1' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+  if (!res.ok) throw Object.assign(new Error((await res.text()).trim() || res.statusText), { status: res.status });
   return res.status === 204 ? null : res.json();
+}
+
+// answer works even if the page opened a moment ago: it waits for the
+// connection (butler says 409 until media can flow), for up to 10 s.
+async function answer() {
+  $('answer').disabled = true;
+  audio?.resume();
+  $('video').play().catch(() => {}); // the tap allows the door's audio to play
+  try {
+    await ready;
+    for (let tries = 0; ; tries++) {
+      try {
+        await post('api/answer', { clientId });
+        return;
+      } catch (err) {
+        if (err.status !== 409 || !err.message.includes('not connected') || tries >= 20) throw err;
+        setNote('Connecting…');
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  } catch (err) {
+    setNote(err.message);
+  } finally {
+    $('answer').disabled = false;
+  }
 }
 
 async function act(path) {
@@ -230,3 +263,23 @@ async function showStats() {
   });
   $('stats').textContent = lines.join('\n');
 }
+
+async function install() {
+  installPrompt?.prompt();
+  await installPrompt?.userChoice;
+  installPrompt = null;
+  $('install').hidden = true;
+}
+
+// Chrome offers installing once the page qualifies; the button shows it.
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $('install').hidden = false;
+});
+window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('service worker:', err));
+}
+start().catch((err) => fail(err));
