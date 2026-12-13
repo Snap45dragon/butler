@@ -39,8 +39,8 @@ based on ESPHome's ready-made `m5stack-atom-lite.yaml` with Wi-Fi replaced by Et
   happens by itself after 10 failed boots), and **Factory reset** clears saved settings
   (almost nothing here, since the IP and key are built into the firmware).
 
-**Flashing** (on your computer, with ESPHome installed: `pipx install esphome`, or set
-`ESPHOME` to its path):
+**Flashing** (on your computer, with ESPHome installed: `brew install esphome` on macOS,
+or `pip install esphome` in a virtual environment and set `ESPHOME` to its path):
 
 ```bash
 deploy/esphome/flash.sh
