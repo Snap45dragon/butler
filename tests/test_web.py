@@ -44,10 +44,12 @@ class FakeDoor:
     def send_audio(self, frame: bytes) -> None: ...
 
 
-async def client_for(lock: object | None = None, phones: object | None = None) -> tuple[TestClient, Calls]:
+async def client_for(
+    lock: object | None = None, phones: object | None = None, ringer: object | None = None
+) -> tuple[TestClient, Calls]:
     calls = Calls()
     calls.door = FakeDoor()
-    client = TestClient(TestServer(Server(calls, TOKEN, FakeSession, lock, phones).app))
+    client = TestClient(TestServer(Server(calls, TOKEN, FakeSession, lock, phones, ringer).app))
     await client.start_server()
     return client, calls
 
@@ -197,4 +199,35 @@ async def test_turning_alerts_on_and_testing(tmp_path) -> None:
     assert sent[0][0]["renotify"] is True  # sounds again even if the last test alert is still showing
     assert (await client.post("/api/push/unsubscribe", json=test, headers=POST)).status == 204
     assert phones.phones == []
+    await client.close()
+
+
+async def test_ringing_needs_setting_up(signed_in) -> None:
+    client, _ = signed_in
+    phone = {"type": "fcm", "token": "t1", "name": "Alex"}
+    assert (await client.post("/api/phones", json=phone, headers=POST)).status == 404
+
+
+async def test_registering_phones_and_answering_by_name(tmp_path) -> None:
+    from test_ringer import FakeSender
+
+    from butler.ringer import Ringer
+
+    ringer = Ringer(tmp_path, {"fcm": FakeSender()})
+    client, calls = await client_for(ringer=ringer)
+    bearer = {"Authorization": f"Bearer {TOKEN}"}
+    phone = {"type": "fcm", "token": "t1", "name": "Alex"}
+    assert (await client.post("/api/phones", json={**phone, "type": "apns"}, headers=bearer)).status == 400
+    assert (await client.post("/api/phones", json=phone, headers=bearer)).status == 204
+    assert [p["name"] for p in ringer.phones] == ["Alex"]
+
+    offer = {"type": "offer", "sdp": "v=0"}
+    assert (await client.post("/api/connect", json={"offer": offer, "name": 5}, headers=bearer)).status == 400
+    page = await (await client.post("/api/connect", json={"offer": offer, "name": "Alex"}, headers=bearer)).json()
+    calls.door_ringing("c1", 1)
+    assert (await client.post("/api/answer", json={"clientId": page["clientId"]}, headers=bearer)).status == 204
+    assert calls.state["answeredName"] == "Alex"
+
+    assert (await client.request("DELETE", "/api/phones", json={"token": "t1"}, headers=bearer)).status == 204
+    assert ringer.phones == []
     await client.close()

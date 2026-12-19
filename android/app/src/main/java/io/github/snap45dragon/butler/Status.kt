@@ -13,7 +13,7 @@ fun view(s: CallState?, handle: String?): View {
         s == null -> "Connecting to butler…"
         s.status == "ringing" -> "Someone is at the door (button ${s.button})"
         talking -> "Talking"
-        s.status == "answered" -> "Answered on another phone"
+        s.status == "answered" -> s.answeredName?.let { "Answered by $it" } ?: "Answered on another phone"
         s.last?.outcome == "missed" -> "Missed visitor (button ${s.last.button}) at ${time(s.last.ended)}"
         else -> "No one at the door"
     }
@@ -30,7 +30,8 @@ fun lockText(lock: LockState?): String? = when (lock?.status) {
     else -> "Lock: " + listOfNotNull(lock.lock, lock.door).joinToString(", ") { it.lowercase() }.ifEmpty { "ready" }
 }
 
-private fun time(iso: String): String = runCatching {
+/** An ISO 8601 time as a short local time, e.g. 15:02. */
+fun time(iso: String): String = runCatching {
     OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
         .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 }.getOrDefault(iso)

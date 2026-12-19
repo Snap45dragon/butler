@@ -1,6 +1,7 @@
 # Butler for Android
 
-The phone app: pairs with butler by QR code, then answers the door over WebRTC. The
+The phone app: pairs with butler by QR code, rings like a call when someone is at the
+door, and answers over WebRTC. The
 contract with the server is [../docs/app-protocol.md](../docs/app-protocol.md); the plan
 is [../docs/mobile-app-plan.md](../docs/mobile-app-plan.md).
 
@@ -16,6 +17,11 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
 ./gradlew lintDebug testDebugUnitTest assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ```
 
+For ringing, put the Firebase project's `google-services.json` in `app/` first
+([../docs/deploy.md](../docs/deploy.md), "Ringing the Android app"). The build reads it
+into `BuildConfig` itself (no Google services plugin); without it the app builds and
+works while open, and says ringing is off.
+
 Behind an HTTPS-inspecting proxy, give Java a truststore with the proxy's root
 certificate (`systemProp.javax.net.ssl.trustStore=...` in `~/.gradle/gradle.properties`,
 and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
@@ -29,6 +35,9 @@ and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
 | `DoorCall.kt` | the WebRTC connection: microphone out (muted until talking), door audio and video in |
 | `CallModel.kt` | screen state; keeps the stream and a connection open while the app is in front |
 | `Status.kt` | the call and lock text (unit tested) |
+| `Fcm.kt` | starts Firebase, registers this phone with butler, receives the push messages |
+| `Ringing.kt` | butler's push messages (unit tested); the call-style notification with Answer and Decline |
+| `RingerService.kt` | plays the ringtone while it rings (a short foreground service) |
 | `MainActivity.kt` | the pairing and call screens (Compose) |
 
 ## Notes
@@ -38,5 +47,16 @@ and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
   butler just time out. The app asks for it with the microphone wherever the phone treats
   it as a runtime permission, and shows an "Open app settings" button while it's denied.
   `targetSdk` stays 36 so stock Android 16 and 17 grant it without asking.
+- Ringing is a silent call-style notification on the "Doorbell calls" channel, shown by
+  `RingerService`, which plays the phone's ringtone itself: looping, as a ringtone (ring
+  volume), holding audio focus, silent or vibrate-only as the ringer mode and Do Not
+  Disturb say, until answered, declined, stopped by butler, or after 70 s. Left to the
+  notification's own sound (0.2.0), Android played it at varying volume. "Test the
+  ringtone" on the call screen rings this phone.
+- While nobody is talking, the call connection plays and records no audio
+  (`setAudioPlayout`/`setAudioRecording`): an open voice stream makes Android treat the
+  phone as on a call and lower ringing and notification sounds. Android
+  14+ may need "full-screen notifications" allowed for the call screen on a locked phone
+  (the app shows a button); on some phones set the battery use to Unrestricted.
 - A crash is saved and shown on the next start with a Share button (token blanked), so a
   phone without USB debugging can still report it.

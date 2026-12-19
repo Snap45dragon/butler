@@ -4,6 +4,23 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Firebase settings from google-services.json (git-ignored; docs/deploy.md). Read here
+// rather than with Google's plugin so the app still builds without it, just without ringing.
+val firebase: Map<String, String> = file("google-services.json").takeIf { it.exists() }?.let { f ->
+    val root = groovy.json.JsonSlurper().parse(f) as Map<*, *>
+    val project = root["project_info"] as Map<*, *>
+    val client = (root["client"] as List<*>).map { it as Map<*, *> }.first {
+        val info = (it["client_info"] as Map<*, *>)["android_client_info"] as Map<*, *>
+        info["package_name"] == "io.github.snap45dragon.butler"
+    }
+    mapOf(
+        "PROJECT_ID" to project["project_id"].toString(),
+        "SENDER_ID" to project["project_number"].toString(),
+        "APP_ID" to (client["client_info"] as Map<*, *>)["mobilesdk_app_id"].toString(),
+        "API_KEY" to ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"].toString(),
+    )
+} ?: emptyMap()
+
 android {
     namespace = "io.github.snap45dragon.butler"
     compileSdk {
@@ -16,10 +33,16 @@ android {
         // 36, not 37: an app targeting 37 needs the ACCESS_LOCAL_NETWORK runtime permission
         // to reach butler on the home network; without it connections time out.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
+            buildConfigField("String", "FIREBASE_$key", "\"${firebase[key].orEmpty()}\"")
+        }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     lint { warningsAsErrors = false; abortOnError = true; checkReleaseBuilds = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,5 +65,7 @@ dependencies {
     implementation(libs.webrtc)
     implementation(libs.code.scanner)
     implementation(libs.fragment)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
 }

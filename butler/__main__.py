@@ -23,7 +23,9 @@ from aiohttp import web
 
 from .calls import Calls
 from .door import Door
+from .fcm import Fcm
 from .phones import Phones
+from .ringer import Ringer
 from .web import Server
 
 log = logging.getLogger("butler")
@@ -55,6 +57,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error(f"--local-ip must be this machine's LAN IP address, got {a.local_ip!r}")
     if bool(a.tls_cert) != bool(a.tls_key):
         p.error("--tls-cert and --tls-key go together")
+    if env("BUTLER_FCM_ACCOUNT") and not a.data:
+        p.error("BUTLER_FCM_ACCOUNT (ringing the app) needs --data for the phones list")
     if any(env(k) for k in LOCK_ENV[1:]) and not all(env(k) for k in LOCK_ENV):
         p.error("the lock needs all of " + ", ".join(LOCK_ENV))
     return a
@@ -135,7 +139,12 @@ async def run(a: argparse.Namespace) -> None:
     phones = Phones(a.data, http) if a.data else None
     if not phones:
         log.info("no --data folder; doorbell alerts on phones are off")
-    server = Server(calls, token, lock=lock, phones=phones)
+    ringer = (
+        Ringer(a.data, {"fcm": Fcm.from_env(http, env("BUTLER_FCM_ACCOUNT"))}) if env("BUTLER_FCM_ACCOUNT") else None
+    )
+    if not ringer:
+        log.info("no BUTLER_FCM_ACCOUNT; the Android app won't ring")
+    server = Server(calls, token, lock=lock, phones=phones, ringer=ringer)
     cert = Certificate(a.tls_cert, a.tls_key) if a.tls_cert else None
 
     runner = web.AppRunner(server.app, handler_cancellation=False, access_log=None)  # URLs can hold the token
@@ -158,6 +167,8 @@ async def run(a: argparse.Namespace) -> None:
                 tg.create_task(cert.watch())
             if lock:
                 tg.create_task(start_lock(lock))
+            if ringer:
+                tg.create_task(ringer.watch(calls))
     finally:
         if lock:
             await lock.stop()

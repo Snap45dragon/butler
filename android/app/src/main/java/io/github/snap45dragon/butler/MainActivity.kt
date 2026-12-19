@@ -9,6 +9,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) fromRinging(intent)
         checkPermissions()
         missingPermissions().takeIf { it.isNotEmpty() }?.let { askPermissions.launch(it.toTypedArray()) }
         setContent {
@@ -84,9 +86,30 @@ class MainActivity : ComponentActivity() {
         model.start()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        fromRinging(intent)
+    }
+
+    /** Opened from the ringing notification: show over the lock screen, and maybe answer. */
+    private fun fromRinging(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != Ringing.ANSWER && action != Ringing.SHOW) return
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        if (intent.getStringExtra("call") == Ringing.TEST_CALL) Ringing.stop(this, Ringing.TEST_CALL)
+        else if (action == Ringing.ANSWER) model.answerWhenReady()
+    }
+
     private fun checkPermissions() {
         model.micAllowed = granted(Manifest.permission.RECORD_AUDIO)
         model.setNetworkBlocked(localNetworkBlocked())
+        model.setRingBlocked(ringBlocked())
     }
 
     override fun onStop() {
@@ -155,8 +178,12 @@ private fun CallScreen(screen: Screen, model: CallModel) {
             }
         }
         if (screen.networkBlocked) NetworkBlocked()
+        screen.ringBlocked?.let { RingBlocked(it) }
+        screen.ringProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         lockText(screen.call?.lock)?.let { Text(it) }
         if (screen.note.isNotEmpty()) Text(screen.note)
+        val context = LocalContext.current
+        TextButton(onClick = { RingerService.start(context, Push.Ring(Ringing.TEST_CALL, "")) }) { Text("Test the ringtone") }
         TextButton(onClick = { confirmUnpair = true }) { Text("Unpair this phone") }
     }
 
@@ -253,5 +280,23 @@ private fun NetworkBlocked() {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
             )
         }) { Text("Open app settings") }
+    }
+}
+
+/** Shown while notifications or full-screen calls are off, with a way to turn them on. */
+@Composable
+private fun RingBlocked(why: String) {
+    val context = LocalContext.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(why, color = MaterialTheme.colorScheme.error)
+        Button(onClick = {
+            val fullScreen = Build.VERSION.SDK_INT >= 34 && "full-screen" in why
+            val settings = if (fullScreen) {
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null))
+            } else {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            context.startActivity(settings)
+        }) { Text("Open settings") }
     }
 }

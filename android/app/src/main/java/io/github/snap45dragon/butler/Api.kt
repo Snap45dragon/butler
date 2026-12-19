@@ -42,6 +42,7 @@ data class CallState(
     val callId: String? = null,
     val button: Int? = null,
     val answeredBy: String? = null,
+    val answeredName: String? = null,
     val last: LastCall? = null,
     val lock: LockState? = null,
 )
@@ -69,7 +70,13 @@ class Api(private val pairing: Pairing) {
     suspend fun connect(offer: String): Connected =
         json.decodeFromString(post("/api/connect", buildJsonObject {
             put("offer", buildJsonObject { put("type", "offer"); put("sdp", offer) })
+            put("name", pairing.name)
         }))
+
+    suspend fun registerPhone(token: String, name: String) =
+        post("/api/phones", buildJsonObject { put("type", "fcm"); put("token", token); put("name", name) })
+
+    suspend fun removePhone(token: String) = post("/api/phones", buildJsonObject { put("token", token) }, "DELETE")
 
     suspend fun answer(clientId: String) = post("/api/answer", idBody(clientId))
     suspend fun hangup(clientId: String) = post("/api/hangup", idBody(clientId))
@@ -77,9 +84,9 @@ class Api(private val pairing: Pairing) {
 
     private fun idBody(clientId: String) = JsonObject(mapOf("clientId" to JsonPrimitive(clientId)))
 
-    private suspend fun post(path: String, body: JsonObject): String = withContext(Dispatchers.IO) {
+    private suspend fun post(path: String, body: JsonObject, method: String = "POST"): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(base + path)
-            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            .method(method, body.toString().toRequestBody("application/json".toMediaType())).build()
         http.newCall(request).execute().use { res ->
             val text = res.body.string()
             if (!res.isSuccessful) throw ApiError(res.code, text.trim().ifEmpty { "HTTP ${res.code}" })

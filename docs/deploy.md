@@ -213,6 +213,27 @@ The dry run renews against Let's Encrypt's test server without changing anything
 proves the Cloudflare token and settings still work. `journalctl -u certbot -n 20` shows
 the timer's last runs.
 
+## Ringing the Android app (Firebase)
+
+The app rings like a call through Firebase Cloud Messaging, which is free. Set it up
+once, on your computer:
+
+1. At [console.firebase.google.com](https://console.firebase.google.com), create a
+   project (for example `butler-doorbell`). Analytics and Gemini aren't needed.
+2. Add an **Android** app with the package name `io.github.snap45dragon.butler`. Download
+   `google-services.json` into `android/app/` (git-ignored); the app's build reads it.
+   Skip the SDK steps the console shows; the project already has them.
+3. **Project settings → Service accounts → Generate new private key.** This file can send
+   messages to every phone with the app, so treat it like the other secrets.
+4. Put it in `secrets.env` on one line, then delete the downloaded file:
+
+   ```bash
+   printf 'BUTLER_FCM_ACCOUNT=%s\n' "$(base64 < ~/Downloads/<the-key-file>.json | tr -d '\n')" >> secrets.env
+   ```
+
+5. `deploy/push-secrets.sh root@<server-ip>`. butler's log then has no
+   `no BUTLER_FCM_ACCOUNT` line, and each phone that opens the app logs `ringing on for <name>`.
+
 ## Updating butler
 
 On your computer:

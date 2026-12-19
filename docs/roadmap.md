@@ -29,7 +29,10 @@ a web notification can't ring like a call.
 - **Done (M2):** the Android app in `android/`: QR pairing and the call screen (answer,
   talk, video, unlock) while the app is open; answered and hung up on a Galaxy S25
   (2026-12-19).
-- **Next:** M3: FCM and ringing like a call.
+- **Built (M3), not yet tried at the door:** `butler/fcm.py` and `butler/ringer.py` send
+  `ring`, `answered` and `missed` through Firebase; the app registers and rings with a
+  call-style notification. Needs the Firebase project ([deploy.md](deploy.md)).
+- **Next:** set up Firebase and try M3 at the door with two phones, then M4.
 - **Done when:** at the door, two or three locked phones ring like a call within ~5 s,
   one answers, and the others show who answered.
 

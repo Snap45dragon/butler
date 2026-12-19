@@ -22,7 +22,7 @@ DOOR = ["--door", "192.0.2.10:5065", "--local-ip", "192.0.2.20"]
     ],
 )
 def test_bad_args(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    for k in ("BUTLER_DOOR", "BUTLER_LOCAL_IP"):
+    for k in ("BUTLER_DOOR", "BUTLER_LOCAL_IP", "BUTLER_DATA"):
         monkeypatch.delenv(k, raising=False)
     with pytest.raises(SystemExit):
         parse_args(argv)
@@ -92,3 +92,11 @@ def test_certificate_reload(tmp_path: Path) -> None:
     write_cert(tmp_path, "new.test")
     c.check()
     assert c.current is not first
+
+
+def test_ringing_needs_a_data_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BUTLER_DATA", raising=False)
+    monkeypatch.setenv("BUTLER_FCM_ACCOUNT", "e30=")
+    with pytest.raises(SystemExit):
+        parse_args(DOOR)
+    assert parse_args([*DOOR, "--data", "/var/lib/butler"]).data == Path("/var/lib/butler")

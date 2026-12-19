@@ -32,8 +32,9 @@ a missed visitor.
 - **Push: Firebase Cloud Messaging (FCM)**, high-priority data messages, which wake a
   dozing phone. Butler sends them with `butler/fcm.py` (the HTTP v1 API, an OAuth token
   signed from a service-account key with `cryptography`; no Firebase SDK on the server).
-  The service-account key is a secret file. A free Firebase project is needed (set up
-  once, steps in M3).
+  The service-account key is a secret, kept base64-encoded in `secrets.env`
+  (`BUTLER_FCM_ACCOUNT`). A free Firebase project is needed (set up once:
+  [deploy.md](deploy.md), "Ringing the Android app").
   - Rejected: the app holding its own connection to butler (battery, killed by phone
     makers, home only).
 - **Butler sends data, not notifications**: `ring`, `answered`, `missed`. Each app
@@ -60,11 +61,13 @@ a missed visitor.
 - Screens: pairing (scan, name the phone), home (status, last missed visitor), incoming
   call, in call.
 - Ringing:
-  - A "Doorbell calls" notification category: high importance, the phone's ringtone with
-    ringtone audio attributes, so it follows the ring volume and silent mode.
+  - A "Doorbell calls" notification category: high importance and silent. The app plays
+    the phone's ringtone itself from a short foreground service, with ringtone audio
+    attributes and audio focus, so it follows the ring volume and silent mode. (The
+    notification's own sound, tried first, came out at varying volume.)
   - `Notification.CallStyle.forIncomingCall` with Answer and Decline, a full-screen
-    intent for the locked screen, and the ring looping until answered, declined, or
-    stopped by `answered` / `missed` (with a ~70 s timeout in case one is lost).
+    intent for the locked screen, and the ring looping until answered,
+    declined, or stopped by `answered` / `missed` (with a 70 s timeout in case one is lost).
   - Android 14+ may need "full-screen notifications" allowed for the app in settings,
     since it isn't from the Play Store.
 - Permissions: notifications, microphone, full-screen notifications. The setup guide

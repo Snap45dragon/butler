@@ -1,0 +1,125 @@
+package io.github.snap45dragon.butler
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+
+/** butler's push messages (docs/app-protocol.md, "Ringing"). */
+sealed interface Push {
+    val call: String
+
+    data class Ring(override val call: String, val button: String) : Push
+    data class Answered(override val call: String, val by: String) : Push
+    data class Missed(override val call: String, val button: String, val time: String) : Push
+
+    companion object {
+        fun parse(data: Map<String, String>): Push? {
+            val call = data["call"] ?: return null
+            return when (data["type"]) {
+                "ring" -> Ring(call, data["button"].orEmpty())
+                "answered" -> Answered(call, data["by"] ?: "another phone")
+                "missed" -> Missed(call, data["button"].orEmpty(), data["time"].orEmpty())
+                else -> null
+            }
+        }
+    }
+}
+
+/** What the quiet follow-up notification says once a call stops ringing. */
+fun afterText(push: Push): String? = when (push) {
+    is Push.Ring -> null
+    is Push.Answered -> "Answered by ${push.by}"
+    is Push.Missed -> "Missed visitor (button ${push.button}) at ${time(push.time)}"
+}
+
+/**
+ * The ringing notifications: a call-style notification with Answer and Decline and a
+ * full-screen call screen when locked. It is silent; [RingerService] plays the ringtone,
+ * so its volume doesn't depend on how Android treats notification sounds.
+ */
+object Ringing {
+    const val ANSWER = "io.github.snap45dragon.butler.ANSWER"
+    const val SHOW = "io.github.snap45dragon.butler.SHOW_CALL"
+    const val RING_ID = 1
+    const val TEST_CALL = "test" // butler's call ids are never this
+    private const val OLD_CALLS = "doorbell-calls" // 0.2.0's channel, which played the sound itself
+    const val CALLS = "doorbell-ringing"
+    private const val UPDATES = "doorbell-updates"
+    private const val INFO_ID = 2
+
+    fun setUp(context: Context) {
+        val calls = NotificationChannel(CALLS, "Doorbell calls", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Shows the doorbell call; the app plays the ringtone"
+            setSound(null, null)
+            enableVibration(false)
+        }
+        val updates = NotificationChannel(UPDATES, "Doorbell updates", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Who answered, and missed visitors"
+        }
+        manager(context).deleteNotificationChannel(OLD_CALLS)
+        manager(context).createNotificationChannels(listOf(calls, updates))
+    }
+
+    fun handle(context: Context, push: Push) {
+        when (push) {
+            is Push.Ring -> RingerService.start(context, push)
+            else -> stop(context, push.call, afterText(push))
+        }
+    }
+
+    /** Stops ringing for [call] (any call if null); with [text], leaves a quiet note behind. */
+    fun stop(context: Context, call: String?, text: String? = null) {
+        RingerService.stop(context, call)
+        if (text != null) {
+            val note = NotificationCompat.Builder(context, UPDATES)
+                .setSmallIcon(R.drawable.ic_bell)
+                .setContentTitle("Doorbell")
+                .setContentText(text)
+                .setContentIntent(activity(context, SHOW, call))
+                .setAutoCancel(true)
+                .build()
+            manager(context).notify(INFO_ID, note)
+        }
+    }
+
+    fun call(context: Context, push: Push.Ring): Notification {
+        val caller = Person.Builder().setName("Doorbell").setImportant(true).build()
+        val decline = PendingIntent.getBroadcast(
+            context, 0,
+            Intent(context, DeclineReceiver::class.java).putExtra("call", push.call),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        manager(context).cancel(INFO_ID)
+        return NotificationCompat.Builder(context, CALLS)
+            .setSmallIcon(R.drawable.ic_bell)
+            .setContentTitle("Someone is at the door")
+            .setContentText(if (push.call == TEST_CALL) "Test ring: Decline to stop" else "Button ${push.button}")
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, activity(context, ANSWER, push.call)))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setFullScreenIntent(activity(context, SHOW, push.call), true)
+            .setContentIntent(activity(context, SHOW, push.call))
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun activity(context: Context, action: String, call: String?): PendingIntent = PendingIntent.getActivity(
+        context, action.hashCode(),
+        Intent(context, MainActivity::class.java).setAction(action).putExtra("call", call)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    fun manager(context: Context): NotificationManager = context.getSystemService(NotificationManager::class.java)
+}
+
+/** Decline silences this phone only; the others keep ringing. */
+class DeclineReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Ringing.stop(context, intent.getStringExtra("call"))
+}

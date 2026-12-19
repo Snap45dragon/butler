@@ -24,7 +24,21 @@ fun Context.granted(permission: String) = checkSelfPermission(permission) == Pac
 
 /** The permissions the app wants and doesn't have yet. */
 fun Context.missingPermissions(): List<String> =
-    listOf(Manifest.permission.RECORD_AUDIO, LOCAL_NETWORK).filter { mustAsk(it) && !granted(it) }
+    listOf(Manifest.permission.RECORD_AUDIO, LOCAL_NETWORK, NOTIFICATIONS).filter { mustAsk(it) && !granted(it) }
+
+/** Android 13's notification permission, by name so older SDK constants aren't needed. */
+const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+
+/** Why this phone won't ring, or null when it will (as far as the app can tell). */
+fun Context.ringBlocked(): String? {
+    val manager = getSystemService(android.app.NotificationManager::class.java)
+    return when {
+        !manager.areNotificationsEnabled() -> "Notifications are off for Butler, so it can't ring."
+        Build.VERSION.SDK_INT >= 34 && !manager.canUseFullScreenIntent() ->
+            "Allow full-screen notifications so the call shows on the lock screen."
+        else -> null
+    }
+}
 
 /** Whether this phone blocks the app from the home network. */
 fun Context.localNetworkBlocked(): Boolean = mustAsk(LOCAL_NETWORK) && !granted(LOCAL_NETWORK)

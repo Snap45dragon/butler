@@ -95,6 +95,10 @@ class DoorCall(context: Context, private val withMic: Boolean, private val onDro
         val recvOnly = RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
         if (mic != null) pc.addTrack(mic, listOf("butler")) else pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, recvOnly)
         pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, recvOnly)
+        // No audio in or out until this phone talks: an open voice stream makes Android treat
+        // the phone as on a call, which lowers ringing and notification sounds.
+        pc.setAudioPlayout(false)
+        pc.setAudioRecording(false)
     }
 
     /** Offers, waits for all ICE candidates (butler takes no trickle ICE), and applies butler's answer. */
@@ -107,8 +111,11 @@ class DoorCall(context: Context, private val withMic: Boolean, private val onDro
         return connected
     }
 
-    /** The microphone is live only while this phone holds the call. */
+    /** The door's audio and the microphone run only while this phone holds the call. */
     fun talk(on: Boolean) {
+        if (closed) return
+        pc.setAudioPlayout(on)
+        pc.setAudioRecording(on && mic != null)
         mic?.setEnabled(on)
     }
 

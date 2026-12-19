@@ -124,7 +124,7 @@ class Calls:
 
     # the call page
 
-    async def answer(self, client: str, peer: Peer) -> None:
+    async def answer(self, client: str, peer: Peer, name: str = "") -> None:
         if self.state["status"] == "answered" or self.answering:
             raise AlreadyAnswered()
         if self.state["status"] != "ringing":
@@ -147,6 +147,8 @@ class Calls:
         if self.state.get("callId") != call_id or self.state["status"] != "ringing":
             raise NoCall()
         self.state = {**self.state, "status": "answered", "answeredBy": client, "since": now()}
+        if name:
+            self.state["answeredName"] = name
         log.info("answered by %s", client)
         self._publish()
 

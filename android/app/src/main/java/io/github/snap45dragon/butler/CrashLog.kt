@@ -10,6 +10,8 @@ class ButlerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        Ringing.setUp(this)
+        Fcm.start(this)
     }
 }
 

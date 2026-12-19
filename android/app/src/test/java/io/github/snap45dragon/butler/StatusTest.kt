@@ -17,6 +17,7 @@ class StatusTest {
         assertEquals(View("Talking", ringing = false, talking = true), view(answered, "me"))
         assertEquals("Answered on another phone", view(answered, "other").text)
         assertEquals("Answered on another phone", view(answered, null).text)
+        assertEquals("Answered by Alex", view(answered.copy(answeredName = "Alex"), "other").text)
         assert(view(missed, "me").text.startsWith("Missed visitor (button 1) at "))
         assertEquals("No one at the door", view(CallState("idle", since), "me").text)
     }

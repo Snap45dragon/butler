@@ -24,6 +24,8 @@ data class Screen(
     val note: String = "",
     val busy: Boolean = false,
     val networkBlocked: Boolean = false,
+    val ringProblem: String? = null,
+    val ringBlocked: String? = null,
 )
 
 /**
@@ -39,6 +41,7 @@ class CallModel(app: Application) : AndroidViewModel(app) {
     private var clientId: String? = null
     private var running: Job? = null
     private var videoJob: Job? = null
+    private var answerOnStart = false
     var micAllowed = false
 
     /** Starts talking to butler; call when the app comes to the front. */
@@ -48,8 +51,18 @@ class CallModel(app: Application) : AndroidViewModel(app) {
         val api = Api(pairing).also { this.api = it }
         running = viewModelScope.launch {
             launch { follow(api) }
+            launch { _screen.update { it.copy(ringProblem = Fcm.register(pairing)) } }
             keepConnected(api)
         }
+        if (answerOnStart) {
+            answerOnStart = false
+            answer()
+        }
+    }
+
+    /** Answer tapped on the ringing notification: answers once connected. */
+    fun answerWhenReady() {
+        if (api != null && running?.isActive == true) answer() else answerOnStart = true
     }
 
     /** Stops while in the background; the call itself is left alone. */
@@ -70,29 +83,33 @@ class CallModel(app: Application) : AndroidViewModel(app) {
             return "Couldn't store the pairing: $e"
         }
         stop()
-        _screen.update { Screen(pairing = pairing, networkBlocked = it.networkBlocked) }
+        _screen.update { Screen(pairing = pairing, networkBlocked = it.networkBlocked, ringBlocked = it.ringBlocked) }
         start()
         return null
     }
 
     fun setNetworkBlocked(blocked: Boolean) = _screen.update { it.copy(networkBlocked = blocked) }
 
+    fun setRingBlocked(why: String?) = _screen.update { it.copy(ringBlocked = why) }
+
     fun unpair() {
+        _screen.value.pairing?.let { viewModelScope.launch { Fcm.unregister(it) } }
         stop()
         Pairing.clear(getApplication())
-        _screen.update { Screen(networkBlocked = it.networkBlocked) }
+        _screen.update { Screen(networkBlocked = it.networkBlocked, ringBlocked = it.ringBlocked) }
     }
 
-    /** Waits up to 10 s for the connection: butler answers 409 until media can flow. */
+    /** Waits up to 15 s for the connection: butler answers 409 until media can flow. */
     fun answer() = act {
-        repeat(20) { tries ->
+        Ringing.stop(getApplication(), null)
+        repeat(30) { tries ->
             val id = clientId
             if (id != null) {
                 try {
                     it.answer(id)
                     return@act
                 } catch (e: ApiError) {
-                    if (e.status != 409 || "not connected" !in (e.message ?: "") || tries == 19) throw e
+                    if (e.status != 409 || "not connected" !in (e.message ?: "") || tries == 29) throw e
                 }
             }
             note("Connecting…")
@@ -128,6 +145,7 @@ class CallModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             try {
                 api.events().collect { s ->
+                    if (s.status != "ringing" && _screen.value.call?.status == "ringing") Ringing.stop(getApplication(), null)
                     _screen.update { it.copy(call = s, note = if (it.note.startsWith("Lost contact")) "" else it.note) }
                     call?.talk(view(s, _screen.value.handle).talking)
                 }

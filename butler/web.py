@@ -56,12 +56,14 @@ class Server:
         new_session: Callable[[Callable], Session] = Session,
         lock: object | None = None,
         phones: object | None = None,
+        ringer: object | None = None,
     ) -> None:
         if len(token) < 16:
             raise ValueError("the web token must be at least 16 characters")
         self.calls, self.token, self.new_session, self.lock = call_state, token, new_session, lock
-        self.phones = phones
+        self.phones, self.ringer = phones, ringer
         self.pages: dict[str, tuple[str, Session]] = {}  # secret page id -> (public handle, session)
+        self.names: dict[str, str] = {}  # handle -> the phone's name, if it gave one
         self.pending = 0
         self.watchers: set[asyncio.Task] = set()
         self.app = web.Application(middlewares=[security_headers])
@@ -74,6 +76,8 @@ class Server:
                 web.post("/api/answer", self.authed(self.answer)),
                 web.post("/api/hangup", self.authed(self.hangup)),
                 web.post("/api/unlock", self.authed(self.unlock)),
+                web.post("/api/phones", self.authed(self.phone_add)),
+                web.delete("/api/phones", self.authed(self.phone_remove)),
                 web.get("/api/push/key", self.authed(self.push_key)),
                 web.post("/api/push/subscribe", self.authed(self.push_subscribe)),
                 web.post("/api/push/unsubscribe", self.authed(self.push_unsubscribe)),
@@ -154,9 +158,12 @@ class Server:
 
     async def connect(self, request: web.Request) -> web.StreamResponse:
         """Answers a page's WebRTC offer while nothing rings, so answering is instant."""
-        offer = (await self._json(request)).get("offer") or {}
+        body = await self._json(request)
+        offer, name = body.get("offer") or {}, body.get("name", "")
         if offer.get("type") != "offer" or not isinstance(offer.get("sdp"), str):
             raise web.HTTPBadRequest(text="expected an SDP offer")
+        if not isinstance(name, str) or len(name) > 40:
+            raise web.HTTPBadRequest(text="name: up to 40 characters")
         if len(self.pages) + self.pending >= MAX_PAGES:
             raise web.HTTPServiceUnavailable(text="too many open call pages; close one")
         page_id, handle = secrets.token_hex(16), secrets.token_hex(6)  # the handle is public
@@ -172,6 +179,8 @@ class Server:
         finally:
             self.pending -= 1
         self.pages[page_id] = (handle, sess)
+        if name.strip():
+            self.names[handle] = name.strip()
         task = asyncio.create_task(self._watch(page_id, handle, sess))
         self.watchers.add(task)  # held so it isn't garbage collected mid-call
         task.add_done_callback(self.watchers.discard)
@@ -194,6 +203,7 @@ class Server:
             log.warning("call page %s never connected", handle)
         await sess.close()
         self.pages.pop(page_id, None)
+        self.names.pop(handle, None)
         await self.calls.peer_gone(handle)
         log.info("call page %s disconnected", handle)
 
@@ -207,7 +217,7 @@ class Server:
         # Answering for a page whose media can't flow leaves the visitor talking to nobody.
         if not sess.connected.is_set() or sess.done.is_set():
             raise web.HTTPConflict(text="this page is not connected yet; wait a moment or reload")
-        await self._result(self.calls.answer(handle, sess))
+        await self._result(self.calls.answer(handle, sess, self.names.get(handle, "")))
         if sess.done.is_set():  # dropped while the door was answering
             await self._result(self.calls.hangup(handle))
             raise web.HTTPConflict(text="connection lost while answering")
@@ -228,6 +238,23 @@ class Server:
         except Exception as e:  # Bluetooth failures come in many types
             log.error("unlock failed: %r", e)
             raise web.HTTPBadGateway(text="the lock did not respond; try again") from e
+        return web.Response(status=204)
+
+    def _ringer(self) -> object:
+        if self.ringer is None:
+            raise web.HTTPNotFound(text="ringing is not set up (butler needs --data and --fcm-account)")
+        return self.ringer
+
+    async def phone_add(self, request: web.Request) -> web.StreamResponse:
+        ringer, body = self._ringer(), await self._json(request)
+        try:
+            ringer.add(body.get("type"), body.get("token"), body.get("name"))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from e
+        return web.Response(status=204)
+
+    async def phone_remove(self, request: web.Request) -> web.StreamResponse:
+        self._ringer().remove((await self._json(request)).get("token"))
         return web.Response(status=204)
 
     def _phones(self) -> object:
