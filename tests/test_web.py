@@ -15,12 +15,14 @@ class FakeSession:
     def __init__(self, on_talk: object) -> None:
         self.connected, self.done = asyncio.Event(), asyncio.Event()
         self.connected.set()
+        self.video: list[bytes] = []
 
     async def answer(self, sdp: str) -> str:
         return "v=0 answer"
 
     def send_audio(self, pkt: bytes) -> None: ...
-    def send_video(self, pkt: bytes) -> None: ...
+    def send_video(self, pkt: bytes) -> None:
+        self.video.append(pkt)
 
     async def close(self) -> None:
         self.done.set()
@@ -54,7 +56,9 @@ class FakeDoor:
 
 
 def paired(server: Server) -> TestClient:
-    return TestClient(TestServer(server.app), headers=BEARER)  # every request carries the token
+    client = TestClient(TestServer(server.app), headers=BEARER)  # every request carries the token
+    client.butler = server
+    return client
 
 
 async def client_for(lock: object | None = None, ringer: object | None = None) -> tuple[TestClient, Calls]:
@@ -239,4 +243,28 @@ async def test_the_app_streams_every_door() -> None:
     ringing = await state(app)
     assert (ringing["door"], ringing["doorName"], ringing["status"]) == ("2", "Basement", "ringing")
     app.close()
+    await client.close()
+
+
+async def test_unlocking_from_the_ringing_screen_ends_the_call_for_everyone() -> None:
+    client, _, basement = await two_doors()
+    alex = await connect(client)
+    basement.door_ringing("c1", 2)
+    me = {"clientId": alex["clientId"], "door": "2"}
+    assert (await client.post("/api/unlock", json=me)).status == 204
+    assert (await client.post("/api/hangup", json=me)).status == 204
+    assert basement.door.hungup == ["c1"] and basement.state["answeredBy"] == alex["handle"]
+    await client.close()
+
+
+async def test_the_visitors_photo() -> None:
+    client, _, basement = await two_doors()
+    basement.picture = ("c1", b"\xff\xd8jpeg")
+    res = await client.get("/api/picture", params={"door": "2", "call": "c1"})
+    assert res.status == 200 and res.content_type == "image/jpeg" and await res.read() == b"\xff\xd8jpeg"
+    for params in ({"door": "2", "call": "old"}, {"door": "1", "call": "c1"}, {"door": "9", "call": "c1"}):
+        assert (await client.get("/api/picture", params=params)).status == 404
+    assert (
+        await client.get("/api/picture", params={"door": "2", "call": "c1"}, headers={"Authorization": ""})
+    ).status == 401
     await client.close()

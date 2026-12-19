@@ -5,6 +5,8 @@ the same names with _n after the first word: BUTLER_DOOR_2, BUTLER_DOOR_2_NAME,
 BUTLER_LOCK_2_ADDRESS, BUTLER_PROXY_2_HOST, and so on. Each door station gets its own
 SIP and media ports, and each lock its own Bluetooth proxy. BUTLER_BUTTONS names the call
 buttons, the same at every door: e.g. "Ground floor, First floor, Second floor, Third floor".
+BUTLER_CAMERA_USER and BUTLER_CAMERA_PASSWORD (door 2: BUTLER_CAMERA_2_USER, …) are a
+user on the station's web interface, for a photo of the visitor when they ring.
 """
 
 from collections.abc import Mapping
@@ -31,12 +33,20 @@ class LockSettings:
 
 
 @dataclass(frozen=True)
+class CameraSettings:
+    host: str  # the station's address, from its SIP server's
+    user: str
+    password: str
+
+
+@dataclass(frozen=True)
 class DoorSettings:
     id: str  # "1", "2", …: stable, used by the apps
     name: str  # shown to people, e.g. "Basement"
     station: str  # the door station's SIP server, host:5065
     lock: LockSettings | None
     buttons: tuple[str, ...] = ()  # button n's name is buttons[n - 1]; may be shorter
+    camera: CameraSettings | None = None
 
 
 def lock_settings(s: Mapping[str, str], n: int) -> LockSettings | None:
@@ -52,6 +62,16 @@ def lock_settings(s: Mapping[str, str], n: int) -> LockSettings | None:
         raise ValueError(f"{var(n, 'LOCK_SLOT')} must be a number") from e
     key = s.get(var(n, "PROXY_KEY")) or s.get("BUTLER_PROXY_KEY") or None
     return LockSettings(s[var(n, "PROXY_HOST")], key, s[var(n, "LOCK_ADDRESS")], s[var(n, "LOCK_KEY")], slot)
+
+
+def camera_settings(s: Mapping[str, str], n: int, station: str) -> CameraSettings | None:
+    """Door n's camera login, or None without one (no photo of the visitor)."""
+    user, password = s.get(var(n, "CAMERA_USER"), ""), s.get(var(n, "CAMERA_PASSWORD"), "")
+    if not user and not password:
+        return None
+    if not (user and password):
+        raise ValueError(f"the photo needs both {var(n, 'CAMERA_USER')} and {var(n, 'CAMERA_PASSWORD')}")
+    return CameraSettings(station.rpartition(":")[0], user, password)
 
 
 def button_names(s: Mapping[str, str]) -> tuple[str, ...]:
@@ -84,7 +104,7 @@ def read(s: Mapping[str, str], first: str | None = None) -> list[DoorSettings]:
         name = (s.get(var(n, "DOOR_NAME")) or "").strip() or ("Front door" if n == 1 else f"Door {n}")
         if len(name) > 40:
             raise ValueError(f"{var(n, 'DOOR_NAME')}: up to 40 characters")
-        doors.append(DoorSettings(str(n), name, station, lock_settings(s, n), buttons))
+        doors.append(DoorSettings(str(n), name, station, lock_settings(s, n), buttons, camera_settings(s, n, station)))
     for n in range(len(doors) + 2, MAX_DOORS + 2):
         if s.get(var(n, "DOOR")):
             raise ValueError(f"{var(n, 'DOOR')} is set but {var(n - 1, 'DOOR')} isn't; number the doors 2, 3, …")

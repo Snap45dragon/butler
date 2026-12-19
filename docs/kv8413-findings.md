@@ -312,6 +312,9 @@ You can also send an INVITE straight to the intercom user agent,
 - `CANCEL` ends either one (`200`, then `487`; ACK the 487).
 - Useful for live view, and for tests that need nobody at the door.
 - Unknown ❓: whether a press at the door answers the "conversation" call.
+- ❌ The live view did **not** show while the station was ringing butler's identities
+  (tested 2026-12-19: no picture on the apps; the ring and the answer were unaffected).
+  butler takes an ISAPI photo instead (section 4).
 
 ---
 
@@ -356,7 +359,7 @@ door speaker, the station plays SIP audio in this mode.
 | `PUT /ISAPI/VideoIntercom/callSignal?format=json` body `{"CallSignal":{"cmdType":"hangUp"}}` (also `reject`, `answer`, `cancel`) | 🔎 `hangUp`/`reject` used on the sibling KV6113 |
 | `reject` | 🔎 plays "beep beep beep" at the door |
 | `answer` | 🔎 documented for **indoor** stations (needs Hik-Connect, error 29 otherwise). No source uses it on a door station. It's **not** needed to answer over SIP |
-| `GET /ISAPI/Streaming/channels/101/picture` | 🔎 JPEG snapshot |
+| `GET /ISAPI/Streaming/channels/101/picture` | 🔎 JPEG snapshot. ✅ The KV8413 asks for a login: `401` with `Digest qop="auth"`, realm `DS-…` (2026-12-19). With a login it returns the JPEG while the station rings (2026-12-19), sent in several pieces: read to the end. butler's photo of each visitor |
 | `PUT /ISAPI/System/TwoWayAudio/channels/1/open`, `…/audioData`, `…/close` | 🔎 two-way audio channel; `close` frees a stuck channel |
 | `PUT /ISAPI/AccessControl/RemoteControl/door/<n>` | 🔎 relay control |
 
@@ -414,6 +417,7 @@ Avoid `reject`: it beeps at the door 🔎.
 6. Whether buttons 2 to 4 behave like button 1. Only button 1 was tested for two-way audio.
 7. Whether answering on a third-party identity affects Hik-Connect app calls or a real
    indoor station on the same number.
+8. Which least-privileged station user the ISAPI photo (section 4) needs.
 
 ## Sources
 

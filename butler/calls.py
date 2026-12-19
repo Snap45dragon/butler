@@ -1,7 +1,7 @@
 """The state of one door's call, and who holds it. Each door station has its own.
 
 The first person to answer wins; the door's audio and video then go to that
-person's browser only, and only their microphone reaches the door.
+person's phone only, and only their microphone reaches the door.
 """
 
 import asyncio
@@ -47,7 +47,18 @@ class Lock(Protocol):
     def release(self) -> None: ...  # disconnect
 
 
+class Camera(Protocol):
+    async def picture(self) -> bytes: ...  # one JPEG
+
+
 class Peer(Protocol):
+    def send_audio(self, pkt: bytes) -> None: ...
+    def send_video(self, pkt: bytes) -> None: ...
+
+
+class Nobody:
+    """The peer for a call answered only to end it: its media goes nowhere."""
+
     def send_audio(self, pkt: bytes) -> None: ...
     def send_video(self, pkt: bytes) -> None: ...
 
@@ -69,6 +80,9 @@ class Calls:
         self.answering = False
         self.subs: set[asyncio.Queue] = set()
         self.history: History | None = None  # set when there is a data folder
+        self.camera: Camera | None = None  # a photo of the visitor when they ring
+        self.picture: tuple[str, bytes] | None = None  # (call id, JPEG): the latest visitor's
+        self.tasks: set[asyncio.Task] = set()
 
     def subscribe(self) -> asyncio.Queue:
         """A queue holding the latest state; a slow reader only misses
@@ -109,7 +123,23 @@ class Calls:
         }
         if self.lock:
             self.lock.prepare()  # so Unlock only has to send the command
+        if self.camera:
+            task = asyncio.get_running_loop().create_task(self._take_picture(call_id))
+            self.tasks.add(task)  # held so it isn't garbage collected
+            task.add_done_callback(self.tasks.discard)
         self._publish()
+
+    async def _take_picture(self, call_id: str) -> None:
+        """The visitor's photo, for the ringing screens; the state says when it's ready."""
+        try:
+            jpeg = await self.camera.picture()
+        except Exception as e:  # network, auth or camera trouble: the call goes on without it
+            log.warning("%s: no photo of the visitor: %s", self.name, e or type(e).__name__)
+            return
+        self.picture = (call_id, jpeg)
+        if self.state.get("callId") == call_id:
+            self.state = {**self.state, "picture": call_id}
+            self._publish()
 
     def door_ended(self, call_id: str, button: int, reason: str) -> None:
         if call_id != self.state.get("callId"):
@@ -184,7 +214,12 @@ class Calls:
         log.info("%s: answered by %s", self.name, client)
         self._publish()
 
-    async def hangup(self, client: str) -> None:
+    async def hangup(self, client: str, name: str = "") -> None:
+        """Ends the call this client holds. A ringing call ends for every phone (e.g.
+        after unlocking from the ringing screen): the door can't be told to stop
+        ringing (findings §7), so it is answered and hung up at once."""
+        if self.state["status"] == "ringing":
+            await self.answer(client, Nobody(), name)
         if self.state["status"] != "answered":
             raise NoCall()
         if self.holder != client:

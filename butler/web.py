@@ -64,6 +64,7 @@ class Server:
                 web.post("/api/hangup", self.authed(self.hangup)),
                 web.post("/api/unlock", self.authed(self.unlock)),
                 web.get("/api/history", self.authed(self.recent)),
+                web.get("/api/picture", self.authed(self.photo)),
                 web.post("/api/phones", self.authed(self.phone_add)),
                 web.delete("/api/phones", self.authed(self.phone_remove)),
             ]
@@ -211,7 +212,8 @@ class Server:
 
     async def hangup(self, request: web.Request) -> web.StreamResponse:
         handle, _, door = await self._client(request)
-        await self._result((door or self._held(handle) or self.calls).hangup(handle))
+        # A ringing door's call ends for everyone (unlocked from the ringing screen).
+        await self._result((door or self._held(handle) or self.calls).hangup(handle, self.names.get(handle, "")))
         return web.Response(status=204)
 
     async def unlock(self, request: web.Request) -> web.StreamResponse:
@@ -231,6 +233,13 @@ class Server:
         if self.history:
             self.history.add("unlock", door=door.name, by=name, ok=True)
         return web.Response(status=204)
+
+    async def photo(self, request: web.Request) -> web.StreamResponse:
+        """The visitor's photo for ?door=<id>&call=<callId>, once the state has "picture"."""
+        door = self.doors.get(request.query.get("door", ""))
+        if not door or not door.picture or door.picture[0] != request.query.get("call"):
+            raise web.HTTPNotFound(text="no photo of that visitor")
+        return web.Response(body=door.picture[1], content_type="image/jpeg")
 
     async def recent(self, request: web.Request) -> web.StreamResponse:
         return web.json_response({"events": self.history.recent() if self.history else []})

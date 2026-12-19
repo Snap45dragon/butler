@@ -1,8 +1,11 @@
 package io.github.snap45dragon.butler
 
 import android.app.Application
+import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -17,6 +20,14 @@ private const val TAG = "Butler"
 
 enum class Unlock { IDLE, WORKING, DONE, FAILED }
 
+/** A visitor's photo, taken by butler when they rang. */
+data class Photo(val door: String, val callId: String, val image: ImageBitmap) {
+    fun of(call: CallState?) = isVisit(call, door, callId)
+}
+
+/** Whether [call] is the visit at [door] with [callId]. */
+fun isVisit(call: CallState?, door: String, callId: String) = call != null && call.door == door && call.callId == callId
+
 data class Screen(
     val pairing: Pairing? = null,
     val online: Boolean = false, // the event stream is up
@@ -24,6 +35,7 @@ data class Screen(
     val doors: List<DoorInfo> = emptyList(), // from the last connect
     val handle: String? = null,
     val video: VideoTrack? = null,
+    val photo: Photo? = null, // the latest visitor's, from the door's camera
     val note: String = "",
     val busy: Boolean = false,
     val unlocks: Map<String, Unlock> = emptyMap(), // by door id; IDLE when missing
@@ -160,13 +172,16 @@ class Door(private val app: Application) {
         withClient { api, id -> api.answer(id, target) }
     }
 
-    fun hangup() = act { api ->
+    /** Hangs up this phone's call, or ends [door]'s ringing call for every phone. */
+    fun hangup(door: String? = null) = act { api ->
         val s = _screen.value
-        val door = s.call?.takeIf { s.view.talking }?.door ?: FIRST_DOOR
-        clientId?.let { api.hangup(it, door) }
+        val at = door ?: s.call?.takeIf { s.view.talking }?.door ?: FIRST_DOOR
+        Ringing.stop(app, null)
+        clientId?.let { api.hangup(it, at) }
     }
 
-    /** Opens [door], with or without a visitor; the lock connects on demand. Ends this phone's call there. */
+    /** Opens [door], with or without a visitor; the lock connects on demand. Ends the call there:
+     *  this phone's, or a ringing one for every phone, as the visitor can come in. */
     fun unlock(door: String) {
         val api = api ?: return
         if (_screen.value.unlock(door) == Unlock.WORKING) return
@@ -184,8 +199,10 @@ class Door(private val app: Application) {
                 Unlock.FAILED
             }
             set(result)
-            // The visitor can come in: no need to keep talking.
-            if (result == Unlock.DONE && _screen.value.let { it.view.talking && it.call?.door == door }) hangup()
+            // The visitor can come in: no need to keep talking, or to keep ringing.
+            if (result == Unlock.DONE && _screen.value.let { (it.view.talking || it.view.ringing) && it.call?.door == door }) {
+                hangup(door)
+            }
             refreshHistory(api)
             delay(4_000)
             if (_screen.value.unlock(door) == result) set(Unlock.IDLE)
@@ -264,6 +281,7 @@ class Door(private val app: Application) {
 
     private fun changed(s: CallState) {
         val before = _screen.value.calls[s.door]
+        if (s.picture != null && s.picture != before?.picture) fetchPhoto(s.door, s.picture)
         if (s.status != "ringing" && before?.status == "ringing") Ringing.stop(app, before.callId)
         _screen.update { it.copy(calls = it.calls + (s.door to s), online = true) }
         val talking = _screen.value.view.talking
@@ -308,6 +326,19 @@ class Door(private val app: Application) {
         call = null
         clientId = null
         _screen.update { it.copy(handle = null, video = null) }
+    }
+
+    private fun fetchPhoto(door: String, callId: String) = scope.launch {
+        val api = api ?: return@launch
+        try {
+            val jpeg = api.picture(door, callId)
+            val image = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() ?: return@launch
+            _screen.update { it.copy(photo = Photo(door, callId, image)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "fetching the visitor's photo failed", e) // the ringing screen keeps the bell
+        }
     }
 
     private fun note(text: String) = _screen.update { it.copy(note = text) }

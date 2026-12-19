@@ -23,6 +23,7 @@ from aiohttp import web
 
 from . import doors
 from .calls import Calls
+from .camera import Camera
 from .door import Door
 from .fcm import Fcm
 from .history import History
@@ -127,9 +128,17 @@ def make_door(a: argparse.Namespace, n: int, d: doors.DoorSettings) -> Calls:
         trace=a.trace,
     )
     calls.lock = make_lock(d.lock)
+    if d.camera:
+        calls.camera = Camera(d.camera.host, d.camera.user, d.camera.password)
     if calls.lock:
         calls.lock.on_status = calls.lock_changed
-    log.info("%s: door station %s, %s", d.name, d.station, "with a lock" if calls.lock else "no lock")
+    log.info(
+        "%s: door station %s, %s, %s",
+        d.name,
+        d.station,
+        "with a lock" if calls.lock else "no lock",
+        "a photo of each visitor" if calls.camera else "no photo",
+    )
     return calls
 
 
@@ -173,6 +182,8 @@ async def run(a: argparse.Namespace) -> None:
         for c in sites:
             if c.lock:
                 await c.lock.stop()
+            if c.camera:
+                await c.camera.close()
         await runner.cleanup()
         await http.close()
 

@@ -15,6 +15,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.lerp
@@ -61,8 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 /**
- * The call: ringing (Answer, Decline), then talking (video, mute, speaker, unlock, hang
- * up). Declared to show over the lock screen; unlocking the door from there asks for the
+ * The call: ringing (the visitor's photo, Decline, Unlock, Answer), then talking (video,
+ * mute, speaker, unlock, hang up). Unlocking ends the call, ringing or not. Declared to show over the lock screen; unlocking the door from there asks for the
  * phone's own unlock first, so a locked phone can't open the door.
  */
 class CallActivity : ComponentActivity() {
@@ -167,17 +169,21 @@ private fun CallScreen(screen: Screen, door: Door, unlock: () -> Unit, decline: 
         }
         Text(sub ?: " ", style = MaterialTheme.typography.bodyLarge, color = Brand.Muted)
 
-        // The video runs edge to edge: the visitor matters more than margins.
+        // The video runs edge to edge: the visitor matters more than margins. While it
+        // rings, the door camera's photo shows who is there, once butler has it.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val video = screen.video
+            val photo = screen.photo?.takeIf { v.ringing && it.of(screen.call) }
             if (v.talking && video != null) {
                 DoorVideo(video, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            } else if (photo != null) {
+                // The whole picture, as large as fits: never cropped.
+                Image(photo.image, "The visitor", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             } else {
                 Pulse(active = v.ringing)
             }
         }
 
-        lockText(screen.call?.lock)?.let { Text(it, color = Brand.Muted, style = MaterialTheme.typography.bodyMedium) }
         if (screen.note.isNotEmpty()) {
             Text(
                 screen.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
@@ -188,8 +194,18 @@ private fun CallScreen(screen: Screen, door: Door, unlock: () -> Unit, decline: 
 
         val rows = Modifier.fillMaxWidth().padding(horizontal = 64.dp)
         when {
-            v.ringing -> Row(rows, horizontalArrangement = Arrangement.SpaceBetween) {
+            v.ringing -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Action(R.drawable.sym_call_end, "Decline", Brand.Decline, onClick = decline)
+                // Someone known: let them in without talking. That ends the call for every phone.
+                if (screen.doorList.any { it.id == at && it.unlock }) {
+                    val state = screen.unlock(at)
+                    val (color, label, icon) = unlockLook(state, enabled = true)
+                    Action(
+                        icon, if (state == Unlock.IDLE) "Unlock" else label,
+                        if (state == Unlock.IDLE) Brand.Brass else color,
+                        enabled = state != Unlock.WORKING, working = state == Unlock.WORKING, onClick = unlock,
+                    )
+                }
                 Action(R.drawable.sym_call, "Answer", Brand.Answer, enabled = !screen.busy) { door.answer(screen.call?.door) }
             }
             v.talking -> Column(Modifier.fillMaxWidth()) {

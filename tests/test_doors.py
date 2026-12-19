@@ -1,6 +1,6 @@
 import pytest
 
-from butler.doors import LockSettings, read, var
+from butler.doors import CameraSettings, LockSettings, read, var
 
 LOCK = {
     "BUTLER_PROXY_HOST": "192.0.2.30",
@@ -88,3 +88,20 @@ def test_the_proxy_alone_sets_up_no_lock() -> None:
 def test_bad_settings(settings: dict, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         read(settings)
+
+
+def test_each_door_can_have_a_camera_login() -> None:
+    s = {
+        "BUTLER_DOOR": "192.0.2.10:5065",
+        "BUTLER_CAMERA_USER": "viewer",
+        "BUTLER_CAMERA_PASSWORD": "pw",
+        "BUTLER_DOOR_2": "192.0.2.11:5065",
+        "BUTLER_DOOR_2_NAME": "Basement",
+    }
+    first, second = read(s)
+    assert first.camera == CameraSettings("192.0.2.10", "viewer", "pw") and second.camera is None
+
+
+def test_a_camera_login_needs_both_parts() -> None:
+    with pytest.raises(ValueError, match="BUTLER_CAMERA_PASSWORD"):
+        read({"BUTLER_DOOR": "192.0.2.10:5065", "BUTLER_CAMERA_USER": "viewer"})

@@ -64,13 +64,22 @@ carries every door (`?doors=all` is accepted from older apps and changes nothing
    call at a time), or its media isn't flowing yet (retry for a few seconds); `404` for an
    unknown door; `502` if the door didn't respond.
 3. `POST /api/hangup {"clientId", "door"}`: `204`; `403` if another connection holds the
-   call. Without `door`, it hangs up the call this connection holds.
+   call. Without `door`, it hangs up the call this connection holds. On a door that is
+   still ringing, it ends the visit for every phone (butler answers and hangs up at once;
+   the others get `answered`): the app does this after unlocking from the ringing screen.
 4. `POST /api/unlock {"clientId", "door"}`: `204` unlocked; `404` if that door has no
    lock (or doesn't exist); `502` if the lock didn't respond. It works at any time, with or without a call (any connected
    phone can open the door), and is recorded in the history.
 
 Media: the door's PCMU audio and H.264 video, relayed without transcoding. When the
 connection drops, connect again. If it held the call, butler hangs up.
+
+## The visitor's photo: `GET /api/picture?door=<id>&call=<callId>`
+
+When a door rings and it has a camera login, butler takes one photo from the door's
+camera. Once it has it, that door's state gains `"picture": "<callId>"`; then this returns
+the JPEG (`image/jpeg`). `404` for another visit, an unknown door, or no photo. The
+ringing screen shows it so people can see who is there before answering.
 
 ## History: `GET /api/history`
 

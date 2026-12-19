@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -67,6 +68,7 @@ data class CallState(
     val answeredName: String? = null,
     val last: LastCall? = null,
     val lock: LockState? = null,
+    val picture: String? = null, // the call id once butler has the visitor's photo (GET /api/picture)
 )
 
 /** One line of butler's history (`GET /api/history`): a call's outcome or an unlock. */
@@ -129,6 +131,16 @@ class Api(private val pairing: Pairing) {
             val text = res.body.string()
             if (!res.isSuccessful) throw ApiError(res.code, text.trim().ifEmpty { "HTTP ${res.code}" })
             json.decodeFromString<HistoryPage>(text).events
+        }
+    }
+
+    /** The visitor's photo, a JPEG, for [door]'s call [callId]. */
+    suspend fun picture(door: String, callId: String): ByteArray = withContext(Dispatchers.IO) {
+        val url = "$base/api/picture".toHttpUrl().newBuilder()
+            .addQueryParameter("door", door).addQueryParameter("call", callId).build()
+        http.newCall(Request.Builder().url(url).build()).execute().use { res ->
+            if (!res.isSuccessful) throw ApiError(res.code, "no photo of the visitor: HTTP ${res.code}")
+            res.body.bytes()
         }
     }
 

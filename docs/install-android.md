@@ -48,6 +48,14 @@ it only to phones you trust, and close the terminal afterwards.
 3. Lock the phone and press a doorbell button at the door. The phone should ring like a
    call within a few seconds.
 
+## When someone rings
+
+The ringing screen shows a photo from the door's camera once butler has it (set
+`BUTLER_CAMERA_USER` and `BUTLER_CAMERA_PASSWORD`), with **Decline** (this
+phone stops ringing), **Unlock** and **Answer**. Unlock opens the door without talking
+and ends the call on every phone; on a locked phone it asks for the phone's own unlock
+first.
+
 ## Later
 
 - **Updating:** install the newer `butler.apk` over the old one. Pairing and settings

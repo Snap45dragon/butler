@@ -17,6 +17,7 @@ Yale lock ◀──Bluetooth── ESPHome proxy ◀──TCP 6053── lock �
 | --- | --- |
 | `butler/sip.py` | SIP message parsing and building, and the SDP answer: the door's session `a=` attributes copied, never `lockNum` |
 | `butler/door.py` | Everything KV8413-specific on asyncio UDP: registers the four button identities (no password), rings, answers (`200 OK` retransmitted until ACK), hangs up with a BYE sent directly to the door's `:5060`, carries RTP (door IP only, answered calls only) |
+| `butler/camera.py` | One JPEG from the door's camera over ISAPI (digest login), taken when a visitor rings, for the ringing screens |
 | `butler/doors.py` | Which doors there are, from the settings: door n's station, name, lock and proxy (`BUTLER_DOOR_2`, …) |
 | `butler/calls.py` | One call per door: ringing → answered → ended. First answer wins; door media goes to whoever answered. Each door station has its own `Door`, `Calls` and lock, and its own ports |
 | `butler/bridge.py` | WebRTC session per connected app (aiortc). The door's PCMU and H.264 are handed over as encoded packets, without transcoding; the microphone is regrouped into 40 ms PCMU frames for the door |

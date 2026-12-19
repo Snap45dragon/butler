@@ -94,6 +94,46 @@ async def test_hangup_and_end() -> None:
     assert state["last"]["answeredBy"] == "alice"
 
 
+async def test_hanging_up_a_ringing_call_ends_it_for_everyone() -> None:
+    d = FakeDoor()
+    c = ringing(d)
+    await c.hangup("alice", "Alex")  # unlocked from the ringing screen
+    assert (d.answered, d.hungup) == (["c1"], ["c1"])
+    assert c.state["answeredName"] == "Alex" and c.peer is not None
+    c.door_video(b"v")  # goes nowhere
+    c.door_ended("c1", 2, "hangup")
+    assert c.state["last"]["outcome"] == "answered"
+
+
+class FakeCamera:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+
+    async def picture(self) -> bytes:
+        if self.error:
+            raise self.error
+        return b"jpeg"
+
+
+async def test_the_visitors_photo_is_taken_when_they_ring() -> None:
+    c = Calls()
+    c.door, c.camera = FakeDoor(), FakeCamera()
+    q = c.subscribe()
+    c.door_ringing("c1", 2)
+    await asyncio.gather(*c.tasks)
+    assert c.picture == ("c1", b"jpeg")
+    q.get_nowait()
+    assert c.state["picture"] == "c1"  # the apps fetch it now
+
+
+async def test_no_photo_and_the_call_goes_on() -> None:
+    c = Calls()
+    c.door, c.camera = FakeDoor(), FakeCamera(TimeoutError())
+    c.door_ringing("c1", 2)
+    await asyncio.gather(*c.tasks)
+    assert c.picture is None and "picture" not in c.state and c.state["status"] == "ringing"
+
+
 def test_buttons_carry_their_names() -> None:
     c = Calls("1", "Ground floor", ("Ground floor", "First floor"))
     c.door_ringing("c1", 2)

@@ -42,6 +42,12 @@ M4: a web notification can't ring like a call.
 - **Built (M4):** the web app and Web Push are gone; the server is the apps' API only.
   `android/build.sh` makes the signed APK; [install-android.md](install-android.md) is
   the setup guide for each phone.
+- **Done:** Unlock on the ringing screen, which ends the call for every phone (tested at
+  the door 2026-12-19). The live view while ringing didn't work at the door, so it was
+  dropped.
+- **Done:** a photo of each visitor on the ringing screen, taken over ISAPI
+  (`BUTLER_CAMERA_USER`/`BUTLER_CAMERA_PASSWORD`); shown at the door 2026-12-19. The
+  fix for photos that arrived cut off is still to see at the door.
 - **Next:** install the signed app on every family phone; connect the second door
   station and its proxy, and try it.
 - **Done when:** at the door, two or three locked phones ring like a call within ~5 s,
