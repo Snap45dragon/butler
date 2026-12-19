@@ -1,11 +1,16 @@
 package io.github.snap45dragon.butler
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.core.content.IntentCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +50,13 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsScreen(screen: Screen, door: Door, pairAgain: () -> Unit) {
     val context = LocalContext.current
+    var tone by remember { mutableStateOf(Tone.name(context)) }
+    val pickTone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            Tone.set(context, IntentCompat.getParcelableExtra(result.data ?: return@rememberLauncherForActivityResult, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java))
+            tone = Tone.name(context)
+        }
+    }
     var renaming by remember { mutableStateOf(false) }
     var unpairing by remember { mutableStateOf(false) }
     val pairing = screen.pairing ?: return
@@ -82,11 +94,15 @@ fun SettingsScreen(screen: Screen, door: Door, pairAgain: () -> Unit) {
                 }
                 Divider()
             }
+            Item(R.drawable.sym_volume_up, "Ringtone", tone, "The sound for doorbell calls on this phone") {
+                pickTone.launch(Tone.picker(context))
+            }
+            Divider()
             Item(R.drawable.sym_ring_volume, "Test the ringtone", null, "Rings this phone now; Decline stops it") {
                 RingerService.start(context, Push.Ring(Ringing.TEST_CALL, ""))
             }
             Divider()
-            Item(R.drawable.sym_notifications, "Notifications", null, "Sound, lock screen and Do Not Disturb") {
+            Item(R.drawable.sym_notifications, "Notifications", null, "Lock screen and Do Not Disturb") {
                 context.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             }
             if (Build.VERSION.SDK_INT >= 34) {

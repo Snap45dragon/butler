@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -17,12 +18,18 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
+import android.view.KeyEvent
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
 private const val TAG = "Butler"
 private const val TIMEOUT_MS = 70_000L // the door gives up after about 65 s
+
+/** The keys that silence a ringing phone, as during a normal incoming call. */
+fun silencesRing(keyCode: Int) =
+    keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
 
 data class Alert(val sound: Boolean, val vibrate: Boolean)
 
@@ -38,7 +45,9 @@ fun alertFor(ringerMode: Int, quiet: Boolean): Alert = when {
  * Rings: shows the call notification as a short foreground service and plays the phone's
  * ringtone itself, looping, at ring volume, holding audio focus, until answered, declined,
  * stopped by butler, or after 70 s. Played by the app rather than as the notification's
- * sound, which Android may lower or cut short.
+ * sound, which Android may lower or cut short. A volume key silences it and leaves the
+ * call showing, like a normal call: the call screen catches the key, and a volume change
+ * from elsewhere (e.g. the notification on screen) silences it too.
  */
 class RingerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -46,6 +55,12 @@ class RingerService : Service() {
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var focus: AudioFocusRequest? = null
+    private var volumes: List<Int> = emptyList() // ring and media volume when the ring started
+    private val volumeKeys = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (volumes.isNotEmpty() && volumes != volumesNow()) silence(restore = true)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -85,6 +100,22 @@ class RingerService : Service() {
         stopSelf()
     }
 
+    /** Stops the sound and vibration; the call stays on screen. [restore] undoes a volume
+     *  key's change, as the key only meant "quiet". */
+    fun silence(restore: Boolean = false) {
+        val before = volumes
+        stopAlert()
+        if (!restore || before.isEmpty()) return
+        val audio = getSystemService(AudioManager::class.java)
+        try {
+            STREAMS.zip(before).forEach { (stream, volume) -> audio.setStreamVolume(stream, volume, 0) }
+        } catch (e: SecurityException) { // e.g. the key put the phone on vibrate: Android keeps that
+            Log.w(TAG, "couldn't restore the volume after silencing", e)
+        }
+    }
+
+    private fun volumesNow() = getSystemService(AudioManager::class.java).let { a -> STREAMS.map(a::getStreamVolume) }
+
     private fun startAlert() {
         val audio = getSystemService(AudioManager::class.java)
         val notifications = getSystemService(NotificationManager::class.java)
@@ -100,18 +131,13 @@ class RingerService : Service() {
         if (alert.sound) {
             focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(asRingtone).build()
                 .also { audio.requestAudioFocus(it) }
-            player = try {
-                MediaPlayer().apply {
-                    setAudioAttributes(asRingtone)
-                    setDataSource(this@RingerService, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-                    isLooping = true
-                    prepare()
-                    start()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "playing the ringtone failed", e)
-                null
-            }
+            // The picked sound, or the phone's ringtone if that can't play (e.g. its file is gone).
+            player = play(Tone.uri(this), asRingtone)
+                ?: play(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), asRingtone)
+        }
+        if (alert.sound || alert.vibrate) {
+            volumes = volumesNow()
+            contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeKeys)
         }
         if (alert.vibrate) {
             vibrator = (if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java).defaultVibrator
@@ -123,7 +149,26 @@ class RingerService : Service() {
         }
     }
 
+    private fun play(sound: android.net.Uri, attributes: AudioAttributes): MediaPlayer? {
+        val player = MediaPlayer()
+        return try {
+            player.apply {
+                setAudioAttributes(attributes)
+                setDataSource(this@RingerService, sound)
+                isLooping = true
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "playing the ringtone failed", e)
+            player.release()
+            null
+        }
+    }
+
     private fun stopAlert() {
+        if (volumes.isNotEmpty()) contentResolver.unregisterContentObserver(volumeKeys)
+        volumes = emptyList()
         player?.run { runCatching { stop() }; release() }
         player = null
         vibrator?.cancel()
@@ -133,6 +178,7 @@ class RingerService : Service() {
     }
 
     companion object {
+        private val STREAMS = listOf(AudioManager.STREAM_RING, AudioManager.STREAM_MUSIC)
         private var current: RingerService? = null // touched on the main thread only
         private val main = Handler(Looper.getMainLooper())
 
@@ -147,6 +193,9 @@ class RingerService : Service() {
                 Ringing.manager(context).notify(Ringing.RING_ID, Ringing.call(context, push))
             }
         }
+
+        /** Silences whatever rings; the call keeps showing. */
+        fun silence() = main.post { current?.silence() }
 
         /** Stops ringing for [call], or whatever rings if null. */
         fun stop(context: Context, call: String?) = main.post {

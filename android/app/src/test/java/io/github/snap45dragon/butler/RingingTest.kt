@@ -53,3 +53,16 @@ class RingingTest {
         assertEquals(Alert(sound = false, vibrate = false), alertFor(AudioManager.RINGER_MODE_NORMAL, quiet = true))
     }
 }
+
+class SilenceTest {
+    @org.junit.Test
+    fun `volume keys silence the ring and other keys don't`() {
+        org.junit.Assert.assertEquals(
+            listOf(true, true, true, false),
+            listOf(
+                android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+                android.view.KeyEvent.KEYCODE_VOLUME_MUTE, android.view.KeyEvent.KEYCODE_POWER,
+            ).map(::silencesRing),
+        )
+    }
+}

@@ -46,8 +46,11 @@ it only to phones you trust, and close the terminal afterwards.
 
 1. In Butler → **Settings → Ringing**, turn each door on or off and pick the floors that
    should ring this phone. Visitors for other floors still show up in History.
-2. **Test the ringtone** rings the phone at the ring volume.
-3. Lock the phone and press a doorbell button at the door. The phone should ring like a
+2. **Ringtone** picks the sound for doorbell calls on this phone; **Default** follows the
+   phone's own ringtone. Change it here, not in the system's notification settings: the
+   app plays the sound itself.
+3. **Test the ringtone** rings the phone at the ring volume.
+4. Lock the phone and press a doorbell button at the door. The phone should ring like a
    call within a few seconds.
 
 ## When someone rings
@@ -80,6 +83,6 @@ permissions, and pick the doors and floors. butler drops the old copy at the nex
 - The phone needs the internet (not only the home Wi-Fi) for the ring to arrive:
   Firebase delivers it.
 - The ringtone follows the ring volume, silent mode and Do Not Disturb, like a phone
-  call.
+  call. A volume key silences it and leaves the call on screen.
 - On the server, `journalctl -u butler` shows `ringing on for <name>` when the phone
   registers, and `sending ring to N phone(s)` for each visitor.

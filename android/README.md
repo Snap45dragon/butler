@@ -83,6 +83,7 @@ and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
 | `Fcm.kt` | starts Firebase, registers this phone with butler, receives the push messages |
 | `Ringing.kt` | butler's push messages (unit tested); the call-style notification with Answer and Decline |
 | `RingerService.kt` | plays the ringtone while it rings (a short foreground service) |
+| `Tone.kt` | the ringtone this phone picked in Settings, or the phone's own |
 | `MainActivity.kt` | the app: pairing, then Home, History and Settings tabs |
 | `CallActivity.kt` | the call screen; shows over the lock screen, opened by the notification's Answer |
 | `Home.kt`, `History.kt`, `SettingsPage.kt`, `Pair.kt` | the screens (Compose) |
@@ -96,11 +97,16 @@ and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
   it as a runtime permission, and shows an "Open app settings" button while it's denied.
   `targetSdk` stays 36 so stock Android 16 and 17 grant it without asking.
 - Ringing is a silent call-style notification on the "Doorbell calls" channel, shown by
-  `RingerService`, which plays the phone's ringtone itself: looping, as a ringtone (ring
+  `RingerService`, which plays the ringtone itself: looping, as a ringtone (ring
   volume), holding audio focus, silent or vibrate-only as the ringer mode and Do Not
   Disturb say, until answered, declined, stopped by butler, or after 70 s. Left to the
-  notification's own sound (0.2.0), Android played it at varying volume. "Test the
-  ringtone" on the call screen rings this phone.
+  notification's own sound (0.2.0), Android played it at varying volume. So the sound is
+  picked in Butler → Settings → Ringtone (the system picker; `Tone.kt`), not in the
+  system's notification settings; "Default" follows the phone's ringtone. "Test the
+  ringtone" rings this phone.
+- A volume key silences the ring and leaves the call showing, like a normal call: the
+  call screen catches the key, and elsewhere (e.g. the notification over another app)
+  `RingerService` sees the volume change, silences, and puts the volume back.
 - While nobody is talking, the call connection plays and records no audio
   (`setAudioPlayout`/`setAudioRecording`): an open voice stream makes Android treat the
   phone as on a call and lower ringing and notification sounds. Android

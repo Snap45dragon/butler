@@ -43,8 +43,8 @@ android {
         // 36, not 37: an app targeting 37 needs the ACCESS_LOCAL_NETWORK runtime permission
         // to reach butler on the home network; without it connections time out.
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
             buildConfigField("String", "FIREBASE_$key", "\"${firebase[key].orEmpty()}\"")
         }

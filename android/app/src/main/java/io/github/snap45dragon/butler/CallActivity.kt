@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -110,6 +111,15 @@ class CallActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) door.detach()
+    }
+
+    // A volume key silences the ring, as during a normal call; it changes no volume.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (silencesRing(keyCode) && door.screen.value.view.ringing) {
+            RingerService.silence()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun decline() {
