@@ -64,10 +64,11 @@ Everything below calls it `<server-ip>`.
 
 If the Proxmox firewall is on for this container, allow from the LAN:
 - TCP 443: the call page.
-- UDP 5060 and 40000–40003: the door's SIP, audio and video.
+- UDP 5060 and 40000–40003: the door's SIP, audio and video (a second door: 5062 and
+  40010–40013).
 - UDP from any port: WebRTC to the phones.
 
-And out to the ESPHome Bluetooth proxy: TCP 6053.
+And out to the ESPHome Bluetooth proxies: TCP 6053.
 
 ## 2. Add the DNS record (Cloudflare dashboard)
 
@@ -233,6 +234,22 @@ once, on your computer:
 
 5. `deploy/push-secrets.sh root@<server-ip>`. butler's log then has no
    `no BUTLER_FCM_ACCOUNT` line, and each phone that opens the app logs `ringing on for <name>`.
+
+## A second door
+
+butler answers up to four door stations, each with its own lock and Bluetooth proxy, and
+the app shows which door is calling. For the second:
+
+1. Connect the door station to the LAN and reserve its address. Set it up like the first
+   (docs/kv8413-findings.md): private SIP on port 5065 and the buttons' room numbers.
+2. In `secrets.env`, fill in the "A second door" block: `BUTLER_DOOR_2`, a name for each
+   door (`BUTLER_DOOR_NAME`, `BUTLER_DOOR_2_NAME`), and the lock and proxy values.
+3. Flash its proxy: `deploy/esphome/flash.sh 2`. Check its lock from your computer:
+   `.venv/bin/python -m butler.try_lock --door 2`.
+4. `deploy/push-secrets.sh root@<server-ip>`. butler's log then lists each door:
+   `Basement: door station <ip>:5065, with a lock`.
+
+The second door uses SIP port 5062 and media ports 40010–40013 on the server.
 
 ## Updating butler
 

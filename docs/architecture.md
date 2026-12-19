@@ -17,13 +17,14 @@ Yale lock ◀──Bluetooth── ESPHome proxy ◀──TCP 6053── lock �
 | --- | --- |
 | `butler/sip.py` | SIP message parsing and building, and the SDP answer: the door's session `a=` attributes copied, never `lockNum` |
 | `butler/door.py` | Everything KV8413-specific on asyncio UDP: registers the four button identities (no password), rings, answers (`200 OK` retransmitted until ACK), hangs up with a BYE sent directly to the door's `:5060`, carries RTP (door IP only, answered calls only) |
-| `butler/calls.py` | One call at a time: ringing → answered → ended. First answer wins; door media goes to whoever answered |
+| `butler/doors.py` | Which doors there are, from the settings: door n's station, name, lock and proxy (`BUTLER_DOOR_2`, …) |
+| `butler/calls.py` | One call per door: ringing → answered → ended. First answer wins; door media goes to whoever answered. Each door station has its own `Door`, `Calls` and lock, and its own ports |
 | `butler/bridge.py` | WebRTC session per page (aiortc). The door's PCMU and H.264 are handed over as encoded packets, without transcoding; the microphone is regrouped into 40 ms PCMU frames for the door |
 | `butler/web.py` | aiohttp: the call page (`static/`, plain JS, no build step), token → cookie sign-in, Server-Sent Events for call state, the answer / hang-up / unlock API. The installable-app files (manifest, icons, `sw.js`, the offline page) are served without sign-in: they hold no secrets and browsers fetch the manifest without cookies |
 | `butler/push.py` | Web Push without Firebase: RFC 8291 message encryption and RFC 8292 VAPID signing on `cryptography`, sent with aiohttp |
 | `butler/phones.py` | The phones that get alerts: the VAPID key and subscriptions in `--data` (0600 files, atomic writes), validation of what pages send, parallel sending that drops phones the push service forgot |
 | `butler/lock.py` | The Yale lock via `yalexs-ble`'s `Lock` (connected while a call rings or is answered, disconnected after unlocking or the call ends) through the ESPHome Bluetooth proxy (`bleak-esphome` + `habluetooth`, whose bleak client wrappers route connections through the proxy), as Home Assistant does |
-| `butler/try_lock.py` | Tries the proxy, key and lock from a computer, without butler (`python -m butler.try_lock`) |
+| `butler/try_lock.py` | Tries a proxy, key and lock from a computer, without butler (`python -m butler.try_lock [--door 2]`) |
 | `butler/__main__.py` | Options (flags or environment), TLS certificate reload, wiring |
 
 The door, notifier and unlocker are duck-typed (Protocols) so tests can fake them.

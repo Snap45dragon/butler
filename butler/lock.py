@@ -16,6 +16,7 @@ The lock needs its offline key and slot, which Home Assistant keeps in
 
 import asyncio
 import logging
+import weakref
 from collections.abc import Callable, Coroutine, Iterable
 
 import habluetooth
@@ -32,8 +33,29 @@ KEEP_ALIVE = 20.0  # the lock drops idle connections; yalexs-ble's own keep-aliv
 RETRY = 3.0
 
 
+_ready: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # event loop -> setup task
+
+
+async def _set_up_bluetooth() -> None:
+    await habluetooth.BluetoothManager().async_setup()
+    # Make bleak connect through the proxies rather than a local adapter, as Home
+    # Assistant does. yalexs-ble imported the client class by name, so swap it too.
+    install_multiple_bleak_catcher()
+    yalexs_ble.lock.BleakClientWithServiceCache = HaBleakClientWithServiceCache
+
+
+async def bluetooth() -> None:
+    """Sets up the Bluetooth stack once; every lock's proxy then reports to it, and a
+    lock connects through whichever proxy hears it best."""
+    loop = asyncio.get_running_loop()
+    if loop not in _ready:
+        _ready[loop] = loop.create_task(_set_up_bluetooth())
+    await asyncio.shield(_ready[loop])
+
+
 class Lock:
     def __init__(self, proxy_host: str, proxy_key: str | None, address: str, key: str, slot: int) -> None:
+        self.proxy_host = proxy_host
         self.proxy = APIConnectionManager({"address": proxy_host, "noise_psk": proxy_key or None})
         self.address = address
         self.key, self.slot = key, slot
@@ -49,13 +71,9 @@ class Lock:
 
     async def start(self) -> None:
         """Connects to the proxy, which then reports the Bluetooth devices it hears."""
-        await habluetooth.BluetoothManager().async_setup()
-        # Make bleak connect through the proxy rather than a local adapter, as Home
-        # Assistant does. yalexs-ble imported the client class by name, so swap it too.
-        install_multiple_bleak_catcher()
-        yalexs_ble.lock.BleakClientWithServiceCache = HaBleakClientWithServiceCache
+        await bluetooth()
         await self.proxy.start()
-        log.info("Bluetooth proxy connected")
+        log.info("Bluetooth proxy %s connected", self.proxy_host)
 
     async def stop(self) -> None:
         self.release()

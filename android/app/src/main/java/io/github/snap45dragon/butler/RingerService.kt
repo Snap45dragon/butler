@@ -50,7 +50,12 @@ class RingerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val push = Push.Ring(intent?.getStringExtra("call") ?: "", intent?.getStringExtra("button").orEmpty())
+        val push = Push.Ring(
+            intent?.getStringExtra("call") ?: "",
+            intent?.getStringExtra("button").orEmpty(),
+            intent?.getStringExtra("door") ?: FIRST_DOOR,
+            intent?.getStringExtra("doorName").orEmpty(),
+        )
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0
         ServiceCompat.startForeground(this, Ringing.RING_ID, Ringing.call(this, push), type)
         current = this
@@ -131,7 +136,8 @@ class RingerService : Service() {
         private val main = Handler(Looper.getMainLooper())
 
         fun start(context: Context, push: Push.Ring) {
-            val intent = Intent(context, RingerService::class.java).putExtra("call", push.call).putExtra("button", push.button)
+            val intent = Intent(context, RingerService::class.java).putExtra("call", push.call)
+                .putExtra("button", push.button).putExtra("door", push.door).putExtra("doorName", push.doorName)
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) { // e.g. Android didn't treat the push as high priority

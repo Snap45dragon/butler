@@ -13,29 +13,61 @@ import androidx.core.app.Person
 /** butler's push messages (docs/app-protocol.md, "Ringing"). */
 sealed interface Push {
     val call: String
+    val door: String
+    val doorName: String // empty from butlers before multi-door
+    val button: String // empty in answered messages from older butlers
 
-    data class Ring(override val call: String, val button: String) : Push
-    data class Answered(override val call: String, val by: String) : Push
-    data class Missed(override val call: String, val button: String, val time: String) : Push
+    data class Ring(
+        override val call: String,
+        override val button: String,
+        override val door: String = FIRST_DOOR,
+        override val doorName: String = "",
+    ) : Push
+
+    data class Answered(
+        override val call: String,
+        val by: String,
+        override val door: String = FIRST_DOOR,
+        override val doorName: String = "",
+        override val button: String = "",
+    ) : Push
+
+    data class Missed(
+        override val call: String,
+        override val button: String,
+        val time: String,
+        override val door: String = FIRST_DOOR,
+        override val doorName: String = "",
+    ) : Push
 
     companion object {
         fun parse(data: Map<String, String>): Push? {
             val call = data["call"] ?: return null
+            val door = data["door"] ?: FIRST_DOOR
+            val name = data["doorName"].orEmpty()
             return when (data["type"]) {
-                "ring" -> Ring(call, data["button"].orEmpty())
-                "answered" -> Answered(call, data["by"] ?: "another phone")
-                "missed" -> Missed(call, data["button"].orEmpty(), data["time"].orEmpty())
+                "ring" -> Ring(call, data["button"].orEmpty(), door, name)
+                "answered" -> Answered(call, data["by"] ?: "another phone", door, name, data["button"].orEmpty())
+                "missed" -> Missed(call, data["button"].orEmpty(), data["time"].orEmpty(), door, name)
                 else -> null
             }
         }
     }
 }
 
+/** "Basement · Button 2", or "Button 2" from a butler with one door. */
+fun ringText(push: Push.Ring): String =
+    if (push.call == Ringing.TEST_CALL) "Test ring: Decline to stop"
+    else listOf(push.doorName, "Button ${push.button}").filter { it.isNotEmpty() }.joinToString(" · ")
+
 /** What the quiet follow-up notification says once a call stops ringing. */
-fun afterText(push: Push): String? = when (push) {
-    is Push.Ring -> null
-    is Push.Answered -> "Answered by ${push.by}"
-    is Push.Missed -> "Missed visitor (button ${push.button}) at ${time(push.time)}"
+fun afterText(push: Push): String? {
+    val at = if (push.doorName.isEmpty()) "" else " at the ${push.doorName}"
+    return when (push) {
+        is Push.Ring -> null
+        is Push.Answered -> "Answered by ${push.by}$at"
+        is Push.Missed -> "Missed visitor$at (button ${push.button}) at ${time(push.time)}"
+    }
 }
 
 /**
@@ -67,6 +99,7 @@ object Ringing {
     }
 
     fun handle(context: Context, push: Push) {
+        if (!Rings.on(context, push.door, push.button)) return // this phone turned that door or button off
         when (push) {
             is Push.Ring -> RingerService.start(context, push)
             else -> stop(context, push.call, afterText(push))
@@ -81,7 +114,11 @@ object Ringing {
                 .setSmallIcon(R.drawable.ic_bell)
                 .setContentTitle("Doorbell")
                 .setContentText(text)
-                .setContentIntent(activity(context, SHOW, call))
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
                 .setAutoCancel(true)
                 .build()
             manager(context).notify(INFO_ID, note)
@@ -89,7 +126,7 @@ object Ringing {
     }
 
     fun call(context: Context, push: Push.Ring): Notification {
-        val caller = Person.Builder().setName("Doorbell").setImportant(true).build()
+        val caller = Person.Builder().setName(push.doorName.ifEmpty { "Doorbell" }).setImportant(true).build()
         val decline = PendingIntent.getBroadcast(
             context, 0,
             Intent(context, DeclineReceiver::class.java).putExtra("call", push.call),
@@ -99,19 +136,19 @@ object Ringing {
         return NotificationCompat.Builder(context, CALLS)
             .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle("Someone is at the door")
-            .setContentText(if (push.call == TEST_CALL) "Test ring: Decline to stop" else "Button ${push.button}")
-            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, activity(context, ANSWER, push.call)))
+            .setContentText(ringText(push))
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, activity(context, ANSWER, push)))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setFullScreenIntent(activity(context, SHOW, push.call), true)
-            .setContentIntent(activity(context, SHOW, push.call))
+            .setFullScreenIntent(activity(context, SHOW, push), true)
+            .setContentIntent(activity(context, SHOW, push))
             .setOngoing(true)
             .build()
     }
 
-    private fun activity(context: Context, action: String, call: String?): PendingIntent = PendingIntent.getActivity(
+    private fun activity(context: Context, action: String, push: Push.Ring): PendingIntent = PendingIntent.getActivity(
         context, action.hashCode(),
-        Intent(context, MainActivity::class.java).setAction(action).putExtra("call", call)
+        Intent(context, CallActivity::class.java).setAction(action).putExtra("call", push.call).putExtra("door", push.door)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

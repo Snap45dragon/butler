@@ -1,4 +1,4 @@
-"""The state of the door's one call, and who holds it.
+"""The state of one door's call, and who holds it. Each door station has its own.
 
 The first person to answer wins; the door's audio and video then go to that
 person's browser only, and only their microphone reaches the door.
@@ -13,6 +13,10 @@ from .door import NoCall as DoorNoCall
 from .door import NotAnswered, NotRinging
 
 log = logging.getLogger("butler.calls")
+
+
+class History(Protocol):
+    def add(self, kind: str, **fields: object) -> None: ...
 
 
 class NoCall(Exception):
@@ -31,6 +35,8 @@ class NotYours(Exception):
 
 
 class Door(Protocol):
+    buttons: int  # how many call buttons it has
+
     async def answer(self, call_id: str) -> None: ...
     async def hangup(self, call_id: str) -> None: ...
     def send_audio(self, frame: bytes) -> None: ...
@@ -53,7 +59,8 @@ def now() -> str:
 class Calls:
     """Implements door.Handler. Everything runs on the event loop, so no locks."""
 
-    def __init__(self) -> None:
+    def __init__(self, id: str = "1", name: str = "Front door") -> None:
+        self.id, self.name = id, name  # the door's, from doors.DoorSettings
         self.door: Door | None = None  # set once the door exists: each needs the other
         self.lock: Lock | None = None  # connected while a call rings or is answered
         self.state: dict = {"status": "idle", "since": now()}
@@ -61,23 +68,29 @@ class Calls:
         self.peer: Peer | None = None  # set while answering too
         self.answering = False
         self.subs: set[asyncio.Queue] = set()
+        self.history: History | None = None  # set when there is a data folder
 
     def subscribe(self) -> asyncio.Queue:
         """A queue holding the latest state; a slow reader only misses
         intermediate states. Pass it to unsubscribe when done."""
         q: asyncio.Queue = asyncio.Queue(maxsize=1)
-        q.put_nowait(self.state)
+        q.put_nowait(self.view())
         self.subs.add(q)
         return q
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self.subs.discard(q)
 
+    def view(self) -> dict:
+        """The state as published: tagged with the door, as several doors share a stream."""
+        return {**self.state, "door": self.id, "doorName": self.name}
+
     def _publish(self) -> None:
+        view = self.view()
         for q in self.subs:
             if q.full():
                 q.get_nowait()
-            q.put_nowait(self.state)
+            q.put_nowait(view)
 
     # door.Handler
 
@@ -100,11 +113,16 @@ class Calls:
         last = {"button": button, "outcome": "answered" if answered else "missed", "reason": reason, "ended": now()}
         if answered:
             last["answeredBy"] = self.state["answeredBy"]
+            if name := self.state.get("answeredName"):
+                last["answeredName"] = name
+        if self.history:
+            by = {"by": last.get("answeredName", "a phone")} if answered else {}
+            self.history.add("call", door=self.name, button=button, outcome=last["outcome"], **by)
         self.state = {"status": "idle", "since": now(), "last": last}
         self.holder, self.peer = "", None
         if self.lock:
             self.lock.release()
-        log.info("call ended: button %d, %s (%s)", button, last["outcome"], reason)
+        log.info("%s: call ended: button %d, %s (%s)", self.name, button, last["outcome"], reason)
         self._publish()
 
     def lock_changed(self, status: dict | None) -> None:
@@ -149,7 +167,7 @@ class Calls:
         self.state = {**self.state, "status": "answered", "answeredBy": client, "since": now()}
         if name:
             self.state["answeredName"] = name
-        log.info("answered by %s", client)
+        log.info("%s: answered by %s", self.name, client)
         self._publish()
 
     async def hangup(self, client: str) -> None:

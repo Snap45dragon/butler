@@ -1,10 +1,11 @@
-"""butler: answers the KV8413 door station's calls in your browser, and
-unlocks the Yale lock.
+"""butler: answers the KV8413 door stations' calls on your phones, and
+unlocks the Yale locks.
 
     python -m butler --door <door-ip>:5065 --local-ip <this-machine-lan-ip>
 
 Then open the link it prints. Settings can also come from the environment
-(see deploy/secrets.env.example); secrets only ever do.
+(see deploy/secrets.env.example); secrets only ever do. More doors, and the locks,
+come from the environment only (butler/doors.py).
 """
 
 import argparse
@@ -21,26 +22,26 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from . import doors
 from .calls import Calls
 from .door import Door
 from .fcm import Fcm
+from .history import History
 from .phones import Phones
 from .ringer import Ringer
 from .web import Server
 
 log = logging.getLogger("butler")
 env = os.environ.get
-# The lock is set up when its address is; then all of these are needed. The proxy host
-# alone doesn't enable it (the proxy's firmware reads it from the same file).
-LOCK_ENV = ("BUTLER_PROXY_HOST", "BUTLER_LOCK_ADDRESS", "BUTLER_LOCK_KEY", "BUTLER_LOCK_SLOT")
+SIP_STEP, MEDIA_STEP = 2, 10  # door n's ports: --sip-port + 2(n-1), --media-port + 10(n-1)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="butler", description=__doc__.split("\n\n")[0])
-    p.add_argument("--door", default=env("BUTLER_DOOR"), help="the door's SIP server, host:5065")
+    p.add_argument("--door", help="the first door's SIP server, host:5065 (or BUTLER_DOOR)")
     p.add_argument("--local-ip", default=env("BUTLER_LOCAL_IP"), help="this machine's LAN IP")
-    p.add_argument("--sip-port", type=int, default=5060)
     p.add_argument("--media-port", type=int, default=40000, help="RTP port for audio; video uses the port 2 above")
+    p.add_argument("--sip-port", type=int, default=5060, help="the first door's SIP port; door n uses 2(n-1) above")
     p.add_argument("--listen", default="127.0.0.1:8080", help="address for the call page, host:port")
     p.add_argument("--host", default=env("BUTLER_HOST"), help="the name in the printed link (the certificate's name)")
     p.add_argument("--tls-cert", type=Path, help="HTTPS certificate (PEM, full chain), reloaded when renewed")
@@ -49,8 +50,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--trace", action="store_true", help="log every raw SIP message")
     p.add_argument("--debug", action="store_true", help="verbose logging")
     a = p.parse_args(argv)
-    if not a.door or ":" not in a.door:
-        p.error("--door must be host:port, e.g. <door-ip>:5065")
+    try:
+        a.doors = doors.read(os.environ, a.door)
+    except ValueError as e:
+        p.error(str(e))
     try:
         ipaddress.ip_address(a.local_ip or "")
     except ValueError:
@@ -59,8 +62,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--tls-cert and --tls-key go together")
     if env("BUTLER_FCM_ACCOUNT") and not a.data:
         p.error("BUTLER_FCM_ACCOUNT (ringing the app) needs --data for the phones list")
-    if any(env(k) for k in LOCK_ENV[1:]) and not all(env(k) for k in LOCK_ENV):
-        p.error("the lock needs all of " + ", ".join(LOCK_ENV))
     return a
 
 
@@ -100,25 +101,37 @@ class Certificate:
             self.check()
 
 
-def make_lock() -> object | None:
-    if not env("BUTLER_LOCK_ADDRESS"):
+def make_lock(s: doors.LockSettings | None) -> object | None:
+    if not s:
         return None
     from .lock import Lock  # Bluetooth libraries only when a lock is set up
 
-    return Lock(
-        env("BUTLER_PROXY_HOST"),
-        env("BUTLER_PROXY_KEY"),
-        env("BUTLER_LOCK_ADDRESS"),
-        env("BUTLER_LOCK_KEY"),
-        int(env("BUTLER_LOCK_SLOT")),
-    )
+    return Lock(s.proxy_host, s.proxy_key, s.address, s.key, s.slot)
 
 
-async def start_lock(lock: object) -> None:
+async def start_lock(name: str, lock: object) -> None:
     try:
         await lock.start()
     except Exception as e:  # the doorbell keeps working without the lock
-        log.error("Bluetooth proxy failed: %r; unlocking is unavailable", e)
+        log.error("%s: Bluetooth proxy failed: %r; unlocking there is unavailable", name, e)
+
+
+def make_door(a: argparse.Namespace, n: int, d: doors.DoorSettings) -> Calls:
+    """Door n's call state, wired to its station and lock."""
+    calls = Calls(d.id, d.name)
+    calls.door = Door(
+        d.station,
+        a.local_ip,
+        calls,
+        sip_port=a.sip_port + SIP_STEP * n,
+        audio_port=a.media_port + MEDIA_STEP * n,
+        trace=a.trace,
+    )
+    calls.lock = make_lock(d.lock)
+    if calls.lock:
+        calls.lock.on_status = calls.lock_changed
+    log.info("%s: door station %s, %s", d.name, d.station, "with a lock" if calls.lock else "no lock")
+    return calls
 
 
 async def run(a: argparse.Namespace) -> None:
@@ -130,11 +143,7 @@ async def run(a: argparse.Namespace) -> None:
         token = shown = secrets.token_hex(16)
         log.info("no BUTLER_WEB_TOKEN set; the link changes on every start")
 
-    calls = Calls()
-    door = calls.door = Door(a.door, a.local_ip, calls, sip_port=a.sip_port, audio_port=a.media_port, trace=a.trace)
-    lock = calls.lock = make_lock()
-    if lock:
-        lock.on_status = calls.lock_changed
+    sites = [make_door(a, n, d) for n, d in enumerate(a.doors)]
     http = aiohttp.ClientSession()  # for push services
     phones = Phones(a.data, http) if a.data else None
     if not phones:
@@ -144,7 +153,10 @@ async def run(a: argparse.Namespace) -> None:
     )
     if not ringer:
         log.info("no BUTLER_FCM_ACCOUNT; the Android app won't ring")
-    server = Server(calls, token, lock=lock, phones=phones, ringer=ringer)
+    history = History(a.data) if a.data else None
+    for c in sites:
+        c.history = history
+    server = Server(sites, token, phones=phones, ringer=ringer, history=history)
     cert = Certificate(a.tls_cert, a.tls_key) if a.tls_cert else None
 
     runner = web.AppRunner(server.app, handler_cancellation=False, access_log=None)  # URLs can hold the token
@@ -162,16 +174,18 @@ async def run(a: argparse.Namespace) -> None:
 
     try:
         async with asyncio.TaskGroup() as tg:  # if any part fails, all stop
-            tg.create_task(door.run())
+            for c in sites:
+                tg.create_task(c.door.run())
+                if c.lock:
+                    tg.create_task(start_lock(c.name, c.lock))
+                if ringer:
+                    tg.create_task(ringer.watch(c))
             if cert:
                 tg.create_task(cert.watch())
-            if lock:
-                tg.create_task(start_lock(lock))
-            if ringer:
-                tg.create_task(ringer.watch(calls))
     finally:
-        if lock:
-            await lock.stop()
+        for c in sites:
+            if c.lock:
+                await c.lock.stop()
         await runner.cleanup()
         await http.close()
 

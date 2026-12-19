@@ -33,12 +33,16 @@ and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
 | `Pairing.kt` | reads the pairing link; keeps the token encrypted with an Android Keystore key |
 | `Api.kt` | butler's HTTPS API and event stream, with the bearer token |
 | `DoorCall.kt` | the WebRTC connection: microphone out (muted until talking), door audio and video in |
-| `CallModel.kt` | screen state; keeps the stream and a connection open while the app is in front |
-| `Status.kt` | the call and lock text (unit tested) |
+| `Door.kt` | app-wide state and actions (pair, answer, unlock, history); keeps the stream and a connection open while a screen is visible |
+| `Status.kt` | the call, lock and history text, and which door's call to show (unit tested) |
+| `Rings.kt` | which doors and buttons ring this phone (Settings); kept on the phone (unit tested) |
 | `Fcm.kt` | starts Firebase, registers this phone with butler, receives the push messages |
 | `Ringing.kt` | butler's push messages (unit tested); the call-style notification with Answer and Decline |
 | `RingerService.kt` | plays the ringtone while it rings (a short foreground service) |
-| `MainActivity.kt` | the pairing and call screens (Compose) |
+| `MainActivity.kt` | the app: pairing, then Home, History and Settings tabs |
+| `CallActivity.kt` | the call screen; shows over the lock screen, opened by the notification's Answer |
+| `Home.kt`, `History.kt`, `SettingsPage.kt`, `Pair.kt` | the screens (Compose) |
+| `Theme.kt`, `Parts.kt` | colours and type; shared pieces such as tap-to-unlock and the video view |
 
 ## Notes
 
@@ -60,3 +64,5 @@ and `SDKMANAGER_OPTS=-Djavax.net.ssl.trustStore=...` for sdkmanager).
   (the app shows a button); on some phones set the battery use to Unrestricted.
 - A crash is saved and shown on the next start with a Share button (token blanked), so a
   phone without USB debugging can still report it.
+
+Icons in `res/drawable/sym_*.xml` are [Material Symbols](https://github.com/google/material-design-icons) (Rounded, Apache-2.0), converted to vector drawables.

@@ -231,3 +231,18 @@ async def test_no_reports_outside_a_call(monkeypatch: pytest.MonkeyPatch) -> Non
     lock.pushed([LockStatus.LOCKED])
     await lock.settled()
     assert seen == []
+
+
+async def test_two_locks_set_up_bluetooth_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import butler.lock
+
+    setups = []
+
+    async def set_up() -> None:
+        setups.append(1)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(butler.lock, "_set_up_bluetooth", set_up)
+    await asyncio.gather(butler.lock.bluetooth(), butler.lock.bluetooth())
+    await butler.lock.bluetooth()
+    assert setups == [1]

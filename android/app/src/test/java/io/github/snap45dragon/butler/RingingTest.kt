@@ -12,11 +12,19 @@ class RingingTest {
     fun `reads butler's messages`() {
         assertEquals(Push.Ring("c1", "2"), Push.parse(mapOf("type" to "ring", "call" to "c1", "button" to "2", "time" to time)))
         assertEquals(Push.Answered("c1", "Alex"), Push.parse(mapOf("type" to "answered", "call" to "c1", "by" to "Alex")))
+        assertEquals(
+            Push.Answered("c1", "Alex", "2", "Basement", button = "3"),
+            Push.parse(mapOf("type" to "answered", "call" to "c1", "by" to "Alex", "door" to "2", "doorName" to "Basement", "button" to "3")),
+        )
         assertEquals(Push.Missed("c1", "2", time), Push.parse(mapOf("type" to "missed", "call" to "c1", "button" to "2", "time" to time)))
     }
 
     @Test
     fun `ignores messages it doesn't know`() {
+        assertEquals(
+            Push.Ring("c1", "2", "2", "Basement"),
+            Push.parse(mapOf("type" to "ring", "call" to "c1", "button" to "2", "door" to "2", "doorName" to "Basement")),
+        )
         assertNull(Push.parse(mapOf("type" to "ring")))
         assertNull(Push.parse(mapOf("type" to "dance", "call" to "c1")))
     }
@@ -26,6 +34,9 @@ class RingingTest {
         assertNull(afterText(Push.Ring("c1", "2")))
         assertEquals("Answered by Alex", afterText(Push.Answered("c1", "Alex")))
         assert(afterText(Push.Missed("c1", "2", time)).orEmpty().startsWith("Missed visitor (button 2) at "))
+        assertEquals("Answered by Alex at the Basement", afterText(Push.Answered("c1", "Alex", "2", "Basement")))
+        assertEquals("Basement · Button 2", ringText(Push.Ring("c1", "2", "2", "Basement")))
+        assertEquals("Button 2", ringText(Push.Ring("c1", "2")))
     }
 
     @Test

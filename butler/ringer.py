@@ -53,12 +53,14 @@ def messages(old: dict, new: dict) -> list[dict[str, str]]:
     if ringing and ringing != old.get("callId"):
         out.append({"type": "ring", "call": ringing, "button": str(new["button"])})
     if new["status"] == "answered" and old.get("status") != "answered":
-        out.append({"type": "answered", "call": new["callId"], "by": new.get("answeredName") or "another phone"})
+        by = new.get("answeredName") or "another phone"
+        out.append({"type": "answered", "call": new["callId"], "button": str(new["button"]), "by": by})
     last = new.get("last") or {}
     if new["status"] == "idle" and old.get("callId") and last.get("outcome") == "missed":
         out.append({"type": "missed", "call": old["callId"], "button": str(last["button"])})
     stamp = datetime.now(UTC).isoformat()
-    return [m | {"time": stamp} for m in out]
+    door = {"door": str(new.get("door", "1")), "doorName": str(new.get("doorName", ""))}
+    return [m | door | {"time": stamp} for m in out]
 
 
 class Ringer:
@@ -103,6 +105,7 @@ class Ringer:
             self.remove(phone["token"])
 
     async def watch(self, calls: CallState) -> None:
+        """Rings the phones for one door's calls; run one per door."""
         q = calls.subscribe()
         try:
             old = await q.get()

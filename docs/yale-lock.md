@@ -126,6 +126,8 @@ folder, without installing anything on the server:
 .venv/bin/python -m butler.try_lock
 ```
 
+For the second door's lock and proxy, add `--door 2`.
+
 It connects to the proxy, waits to hear the lock, prints the signal, connects with the
 key and prints how long that took and the lock's state, e.g. `connected in 1.7 s; lock:
 LOCKED, door: CLOSED`. It doesn't unlock. Add `--unlock` to then unlock, already

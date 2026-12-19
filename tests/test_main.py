@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from butler.__main__ import LOCK_ENV, Certificate, parse_args
+from butler.__main__ import Certificate, parse_args
 
 DOOR = ["--door", "192.0.2.10:5065", "--local-ip", "192.0.2.20"]
 
@@ -32,27 +32,24 @@ def test_args_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BUTLER_DOOR", "192.0.2.10:5065")
     monkeypatch.setenv("BUTLER_LOCAL_IP", "192.0.2.20")
     a = parse_args([])
-    assert (a.door, a.local_ip, a.listen) == ("192.0.2.10:5065", "192.0.2.20", "127.0.0.1:8080")
+    assert (a.doors[0].station, a.local_ip, a.listen) == ("192.0.2.10:5065", "192.0.2.20", "127.0.0.1:8080")
     assert a.data is None
     monkeypatch.setenv("BUTLER_DATA", "/var/lib/butler")
     assert parse_args([]).data == Path("/var/lib/butler")
 
 
-def test_lock_settings_go_together(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BUTLER_PROXY_HOST", "proxy.local")
-    assert parse_args(DOOR)  # the proxy alone doesn't set up the lock
-    monkeypatch.setenv("BUTLER_LOCK_ADDRESS", "AA:BB:CC:DD:EE:FF")
-    with pytest.raises(SystemExit):
-        parse_args(DOOR)
-    for k in LOCK_ENV[2:]:
-        monkeypatch.setenv(k, "1")
-    assert parse_args(DOOR)
+def test_more_doors_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BUTLER_DOOR_2", "192.0.2.11:5065")
+    monkeypatch.setenv("BUTLER_DOOR_2_NAME", "Basement")
+    a = parse_args(DOOR)
+    assert [(d.id, d.name, d.station) for d in a.doors] == [
+        ("1", "Front door", "192.0.2.10:5065"),
+        ("2", "Basement", "192.0.2.11:5065"),
+    ]
 
 
-def test_lock_needs_the_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
-    for k in LOCK_ENV[1:]:
-        monkeypatch.setenv(k, "1")
-    monkeypatch.delenv("BUTLER_PROXY_HOST", raising=False)
+def test_bad_door_settings_stop_butler(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BUTLER_LOCK_ADDRESS", "AA:BB:CC:DD:EE:FF")  # without the rest
     with pytest.raises(SystemExit):
         parse_args(DOOR)
 

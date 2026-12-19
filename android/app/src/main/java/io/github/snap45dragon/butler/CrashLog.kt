@@ -7,6 +7,8 @@ import java.io.File
 
 /** Keeps the last crash so the app can show it on the next start (no USB log needed). */
 class ButlerApp : Application() {
+    val door by lazy { Door(this) }
+
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
@@ -14,6 +16,8 @@ class ButlerApp : Application() {
         Fcm.start(this)
     }
 }
+
+val Context.door: Door get() = (applicationContext as ButlerApp).door
 
 object CrashLog {
     private fun file(context: Context) = File(context.filesDir, "last-crash.txt")

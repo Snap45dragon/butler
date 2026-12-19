@@ -1,5 +1,8 @@
 """The call page and its API: live call state as Server-Sent Events, the
-WebRTC connection, answer, hang up, unlock, and turning on push alerts."""
+WebRTC connection, answer, hang up, unlock, and turning on push alerts.
+
+Several doors share one server: requests name the door by id ("door"), and a request
+without one is for the first door, as the web page sends."""
 
 import asyncio
 import hmac
@@ -51,17 +54,20 @@ async def security_headers(request: web.Request, handler: Callable) -> web.Strea
 class Server:
     def __init__(
         self,
-        call_state: calls.Calls,
+        doors: list[calls.Calls],
         token: str,
         new_session: Callable[[Callable], Session] = Session,
-        lock: object | None = None,
         phones: object | None = None,
         ringer: object | None = None,
+        history: object | None = None,
     ) -> None:
         if len(token) < 16:
             raise ValueError("the web token must be at least 16 characters")
-        self.calls, self.token, self.new_session, self.lock = call_state, token, new_session, lock
-        self.phones, self.ringer = phones, ringer
+        if not doors:
+            raise ValueError("at least one door")
+        self.doors, self.token, self.new_session = {d.id: d for d in doors}, token, new_session
+        self.calls = doors[0]  # the first door: the web page's
+        self.phones, self.ringer, self.history = phones, ringer, history
         self.pages: dict[str, tuple[str, Session]] = {}  # secret page id -> (public handle, session)
         self.names: dict[str, str] = {}  # handle -> the phone's name, if it gave one
         self.pending = 0
@@ -76,6 +82,7 @@ class Server:
                 web.post("/api/answer", self.authed(self.answer)),
                 web.post("/api/hangup", self.authed(self.hangup)),
                 web.post("/api/unlock", self.authed(self.unlock)),
+                web.get("/api/history", self.authed(self.recent)),
                 web.post("/api/phones", self.authed(self.phone_add)),
                 web.delete("/api/phones", self.authed(self.phone_remove)),
                 web.get("/api/push/key", self.authed(self.push_key)),
@@ -134,18 +141,26 @@ class Server:
     async def events(self, request: web.Request) -> web.StreamResponse:
         res = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         await res.prepare(request)
-        q = self.calls.subscribe()
+        # The app asks for every door's states; the web page follows the first door only.
+        doors = list(self.doors.values()) if request.query.get("doors") == "all" else [self.calls]
+        queues = {d.subscribe(): d for d in doors}
+        gets = {asyncio.ensure_future(q.get()): q for q in queues}
         try:
             while True:
-                try:
-                    state = await asyncio.wait_for(q.get(), 25)
-                    await res.write(f"data: {json.dumps(state)}\n\n".encode())
-                except TimeoutError:
+                done, _ = await asyncio.wait(gets, timeout=25, return_when=asyncio.FIRST_COMPLETED)
+                if not done:
                     await res.write(b": keep-alive\n\n")  # keeps idle connections and proxies open
+                for task in done:
+                    q = gets.pop(task)
+                    await res.write(f"data: {json.dumps(task.result())}\n\n".encode())
+                    gets[asyncio.ensure_future(q.get())] = q
         except (ConnectionResetError, asyncio.CancelledError):
             return res
         finally:
-            self.calls.unsubscribe(q)
+            for task in gets:
+                task.cancel()
+            for q, d in queues.items():
+                d.unsubscribe(q)
 
     async def _json(self, request: web.Request) -> dict:
         try:
@@ -169,7 +184,7 @@ class Server:
         page_id, handle = secrets.token_hex(16), secrets.token_hex(6)  # the handle is public
         self.pending += 1
         try:
-            sess = self.new_session(lambda frame: self.calls.talk(handle, frame))
+            sess = self.new_session(lambda frame: self._talk(handle, frame))
             try:
                 sdp = await asyncio.wait_for(sess.answer(offer["sdp"]), 10)
             except Exception as e:
@@ -189,7 +204,16 @@ class Server:
             {
                 "clientId": page_id,
                 "handle": handle,
-                "unlock": self.lock is not None,
+                "unlock": self.calls.lock is not None,  # the first door's, for the web page
+                "doors": [
+                    {
+                        "id": d.id,
+                        "name": d.name,
+                        "unlock": d.lock is not None,
+                        "buttons": d.door.buttons if d.door else 0,
+                    }
+                    for d in self.doors.values()
+                ],
                 "answer": {"type": "answer", "sdp": sdp},
             }
         )
@@ -204,41 +228,67 @@ class Server:
         await sess.close()
         self.pages.pop(page_id, None)
         self.names.pop(handle, None)
-        await self.calls.peer_gone(handle)
+        for d in self.doors.values():
+            await d.peer_gone(handle)
         log.info("call page %s disconnected", handle)
 
-    async def _page(self, request: web.Request) -> tuple[str, Session]:
-        if p := self.pages.get((await self._json(request)).get("clientId")):
-            return p
-        raise web.HTTPNotFound(text="unknown client; reload the page")
+    def _talk(self, handle: str, frame: bytes) -> None:
+        for d in self.doors.values():
+            d.talk(handle, frame)  # only the door this page holds takes it
+
+    def _held(self, handle: str) -> calls.Calls | None:
+        return next((d for d in self.doors.values() if d.state["status"] == "answered" and d.holder == handle), None)
+
+    async def _page(self, request: web.Request) -> tuple[str, Session, calls.Calls | None]:
+        """The page's handle and session, and the door it names (None if it names none)."""
+        body = await self._json(request)
+        if not (p := self.pages.get(body.get("clientId"))):
+            raise web.HTTPNotFound(text="unknown client; reload the page")
+        if "door" not in body:
+            return *p, None
+        if not (door := self.doors.get(body["door"])):
+            raise web.HTTPNotFound(text="unknown door")
+        return *p, door
 
     async def answer(self, request: web.Request) -> web.StreamResponse:
-        handle, sess = await self._page(request)
+        handle, sess, door = await self._page(request)
+        door = door or self.calls
         # Answering for a page whose media can't flow leaves the visitor talking to nobody.
         if not sess.connected.is_set() or sess.done.is_set():
             raise web.HTTPConflict(text="this page is not connected yet; wait a moment or reload")
-        await self._result(self.calls.answer(handle, sess, self.names.get(handle, "")))
+        if (held := self._held(handle)) and held is not door:
+            raise web.HTTPConflict(text=f"hang up at the {held.name} first")
+        await self._result(door.answer(handle, sess, self.names.get(handle, "")))
         if sess.done.is_set():  # dropped while the door was answering
-            await self._result(self.calls.hangup(handle))
+            await self._result(door.hangup(handle))
             raise web.HTTPConflict(text="connection lost while answering")
         return web.Response(status=204)
 
     async def hangup(self, request: web.Request) -> web.StreamResponse:
-        handle, _ = await self._page(request)
-        await self._result(self.calls.hangup(handle))
+        handle, _, door = await self._page(request)
+        await self._result((door or self._held(handle) or self.calls).hangup(handle))
         return web.Response(status=204)
 
     async def unlock(self, request: web.Request) -> web.StreamResponse:
-        handle, _ = await self._page(request)
-        if self.lock is None:
-            raise web.HTTPNotFound(text="no lock is set up")
-        log.info("unlock requested by page %s", handle)
+        handle, _, door = await self._page(request)
+        door = door or self.calls
+        if door.lock is None:
+            raise web.HTTPNotFound(text=f"no lock is set up at the {door.name}")
+        name = self.names.get(handle, "a phone")
+        log.info("%s: unlock requested by page %s", door.name, handle)
         try:
-            await self.lock.unlock()
+            await door.lock.unlock()
         except Exception as e:  # Bluetooth failures come in many types
-            log.error("unlock failed: %r", e)
+            log.error("%s: unlock failed: %r", door.name, e)
+            if self.history:
+                self.history.add("unlock", door=door.name, by=name, ok=False)
             raise web.HTTPBadGateway(text="the lock did not respond; try again") from e
+        if self.history:
+            self.history.add("unlock", door=door.name, by=name, ok=True)
         return web.Response(status=204)
+
+    async def recent(self, request: web.Request) -> web.StreamResponse:
+        return web.json_response({"events": self.history.recent() if self.history else []})
 
     def _ringer(self) -> object:
         if self.ringer is None:

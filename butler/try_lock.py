@@ -2,6 +2,7 @@
 
     .venv/bin/python -m butler.try_lock            # connect and show the lock's state
     .venv/bin/python -m butler.try_lock --unlock   # then unlock it
+    .venv/bin/python -m butler.try_lock --door 2   # the second door's lock
 
 Reads the proxy and lock settings from secrets.env (or the environment). Stop butler on
 the server first if it keeps failing: a lock takes one Bluetooth connection at a time.
@@ -13,20 +14,13 @@ import logging
 import pathlib
 import time
 
+from butler.doors import LockSettings, lock_settings, var
 from butler.lock import Lock
 from butler.settings import read_settings
 
-NEEDED = ("BUTLER_PROXY_HOST", "BUTLER_LOCK_ADDRESS", "BUTLER_LOCK_KEY", "BUTLER_LOCK_SLOT")
 
-
-async def run(s: dict[str, str], unlock: bool) -> None:
-    lock = Lock(
-        s["BUTLER_PROXY_HOST"],
-        s.get("BUTLER_PROXY_KEY"),
-        s["BUTLER_LOCK_ADDRESS"],
-        s["BUTLER_LOCK_KEY"],
-        int(s["BUTLER_LOCK_SLOT"]),
-    )
+async def run(s: LockSettings, unlock: bool) -> None:
+    lock = Lock(s.proxy_host, s.proxy_key, s.address, s.key, s.slot)
     await lock.start()
     try:
         print("proxy connected; listening for the lock (up to 30 s)…")
@@ -49,13 +43,17 @@ async def run(s: dict[str, str], unlock: bool) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="python -m butler.try_lock", description=__doc__.splitlines()[0])
     p.add_argument("--unlock", action="store_true", help="unlock the door after connecting")
+    p.add_argument("--door", type=int, default=1, help="which door's lock: 1 (default), 2, …")
     p.add_argument("--secrets", type=pathlib.Path, default=pathlib.Path("secrets.env"))
     p.add_argument("--debug", action="store_true", help="log the Bluetooth libraries' details")
     a = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if a.debug else logging.WARNING, format="%(name)s: %(message)s")
-    s = read_settings(a.secrets)
-    if missing := [k for k in NEEDED if not s.get(k)]:
-        p.error(f"missing in {a.secrets}: {', '.join(missing)}")
+    try:
+        s = lock_settings(read_settings(a.secrets), a.door)
+    except ValueError as e:
+        p.error(f"{a.secrets}: {e}")
+    if not s:
+        p.error(f"no lock for door {a.door} in {a.secrets} ({var(a.door, 'LOCK_ADDRESS')} is empty)")
     try:
         asyncio.run(run(s, a.unlock))
     except TimeoutError:

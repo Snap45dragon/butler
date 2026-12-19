@@ -29,10 +29,16 @@ a web notification can't ring like a call.
 - **Done (M2):** the Android app in `android/`: QR pairing and the call screen (answer,
   talk, video, unlock) while the app is open; answered and hung up on a Galaxy S25
   (2026-12-19).
-- **Built (M3), not yet tried at the door:** `butler/fcm.py` and `butler/ringer.py` send
-  `ring`, `answered` and `missed` through Firebase; the app registers and rings with a
-  call-style notification. Needs the Firebase project ([deploy.md](deploy.md)).
-- **Next:** set up Firebase and try M3 at the door with two phones, then M4.
+- **Done (M3):** `butler/fcm.py` and `butler/ringer.py` send `ring`, `answered` and
+  `missed` through Firebase; the app rings like a call (its own ringtone, call-style
+  notification). Rang a Galaxy S25 (2026-12-19).
+- **Built, to try on the phone:** the redesign: Home with tap-to-unlock at any time, a
+  call screen over the lock screen, History (`GET /api/history`, `butler/history.py`) and
+  Settings (name, ringing checks, pair again, unpair).
+- **Built:** several doors (e.g. ground floor and basement): each door station with its
+  own lock and Bluetooth proxy; the app shows which door is calling, unlocks each, and
+  each phone picks which doors and buttons ring it. The second station isn't on the network yet.
+- **Next:** connect the second door station and its proxy, try it, then M4.
 - **Done when:** at the door, two or three locked phones ring like a call within ~5 s,
   one answers, and the others show who answered.
 
@@ -56,5 +62,4 @@ a web notification can't ring like a call.
 ## Later
 
 - A snapshot for missed calls (ISAPI picture, after a read-only check on the door).
-- Call history (SQLite once it's needed).
 - The open device questions in [kv8413-findings.md](kv8413-findings.md) §7.

@@ -118,6 +118,7 @@ class Door:
         self.local_ip, self.sip_port = local_ip, sip_port
         self.audio_port, self.video_port = audio_port, audio_port + 2  # RTCP takes +1
         self.users = {u: i + 1 for i, u in enumerate(buttons)}
+        self.buttons = len(self.users)
         self.h, self.expires, self.ring_timeout, self.trace = handler, expires, ring_timeout, trace
         self.call: Call | None = None
         self._pending: dict[str, asyncio.Future] = {}  # client transactions by branch

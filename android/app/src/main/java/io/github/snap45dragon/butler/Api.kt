@@ -23,6 +23,15 @@ import java.util.concurrent.TimeUnit
 
 // The shapes in docs/app-protocol.md.
 
+const val FIRST_DOOR = "1"
+
+/** A door station butler answers, with its lock if it has one. */
+@Serializable
+data class DoorInfo(val id: String, val name: String, val unlock: Boolean, val buttons: Int = 0) {
+    /** Its call buttons; butlers before button counts had KV8413 doors with four. */
+    val buttonCount: Int get() = buttons.takeIf { it > 0 } ?: 4
+}
+
 @Serializable
 data class LockState(val status: String, val lock: String? = null, val door: String? = null)
 
@@ -33,11 +42,14 @@ data class LastCall(
     val ended: String,
     val reason: String? = null,
     val answeredBy: String? = null,
+    val answeredName: String? = null,
 )
 
 @Serializable
 data class CallState(
     val status: String,
+    val door: String = FIRST_DOOR, // which door station; butlers before multi-door have one
+    val doorName: String? = null,
     val since: String,
     val callId: String? = null,
     val button: Int? = null,
@@ -47,11 +59,34 @@ data class CallState(
     val lock: LockState? = null,
 )
 
+/** One line of butler's history (`GET /api/history`): a call's outcome or an unlock. */
+@Serializable
+data class HistoryEvent(
+    val type: String,
+    val time: String,
+    val door: String? = null, // the door's name, on butlers with several
+    val button: Int? = null,
+    val outcome: String? = null,
+    val by: String? = null,
+    val ok: Boolean? = null,
+)
+
+@Serializable
+private data class HistoryPage(val events: List<HistoryEvent>)
+
 @Serializable
 data class Sdp(val type: String, val sdp: String)
 
 @Serializable
-data class Connected(val clientId: String, val handle: String, val unlock: Boolean, val answer: Sdp)
+data class Connected(
+    val clientId: String,
+    val handle: String,
+    val unlock: Boolean,
+    val answer: Sdp,
+    val doors: List<DoorInfo> = emptyList(), // empty from butlers before multi-door
+) {
+    val doorList: List<DoorInfo> get() = doors.ifEmpty { listOf(DoorInfo(FIRST_DOOR, "Front door", unlock)) }
+}
 
 class ApiError(val status: Int, message: String) : Exception(message)
 
@@ -78,11 +113,20 @@ class Api(private val pairing: Pairing) {
 
     suspend fun removePhone(token: String) = post("/api/phones", buildJsonObject { put("token", token) }, "DELETE")
 
-    suspend fun answer(clientId: String) = post("/api/answer", idBody(clientId))
-    suspend fun hangup(clientId: String) = post("/api/hangup", idBody(clientId))
-    suspend fun unlock(clientId: String) = post("/api/unlock", idBody(clientId))
+    suspend fun history(): List<HistoryEvent> = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url("$base/api/history").build()).execute().use { res ->
+            val text = res.body.string()
+            if (!res.isSuccessful) throw ApiError(res.code, text.trim().ifEmpty { "HTTP ${res.code}" })
+            json.decodeFromString<HistoryPage>(text).events
+        }
+    }
 
-    private fun idBody(clientId: String) = JsonObject(mapOf("clientId" to JsonPrimitive(clientId)))
+    suspend fun answer(clientId: String, door: String) = post("/api/answer", idBody(clientId, door))
+    suspend fun hangup(clientId: String, door: String) = post("/api/hangup", idBody(clientId, door))
+    suspend fun unlock(clientId: String, door: String) = post("/api/unlock", idBody(clientId, door))
+
+    private fun idBody(clientId: String, door: String) =
+        JsonObject(mapOf("clientId" to JsonPrimitive(clientId), "door" to JsonPrimitive(door)))
 
     private suspend fun post(path: String, body: JsonObject, method: String = "POST"): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(base + path)
@@ -94,7 +138,7 @@ class Api(private val pairing: Pairing) {
         }
     }
 
-    /** The call state as it changes; ends with an error when the stream drops. */
+    /** Every door's call state as it changes; ends with an error when the stream drops. */
     fun events(): Flow<CallState> = callbackFlow {
         val listener = object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
@@ -111,7 +155,7 @@ class Api(private val pairing: Pairing) {
         }
         val streaming = http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build() // keep-alives every 25 s
         val source = EventSources.createFactory(streaming)
-            .newEventSource(Request.Builder().url("$base/api/events").build(), listener)
+            .newEventSource(Request.Builder().url("$base/api/events?doors=all").build(), listener)
         awaitClose { source.cancel() }
     }
 }

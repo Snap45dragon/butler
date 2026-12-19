@@ -37,10 +37,21 @@ class FakeLock:
             raise TimeoutError()
         self.unlocks += 1
 
+    def prepare(self) -> None: ...
+    def release(self) -> None: ...
+
 
 class FakeDoor:
+    buttons = 4
+
+    def __init__(self) -> None:
+        self.hungup: list[str] = []
+
     async def answer(self, call_id: str) -> None: ...
-    async def hangup(self, call_id: str) -> None: ...
+
+    async def hangup(self, call_id: str) -> None:
+        self.hungup.append(call_id)
+
     def send_audio(self, frame: bytes) -> None: ...
 
 
@@ -48,8 +59,8 @@ async def client_for(
     lock: object | None = None, phones: object | None = None, ringer: object | None = None
 ) -> tuple[TestClient, Calls]:
     calls = Calls()
-    calls.door = FakeDoor()
-    client = TestClient(TestServer(Server(calls, TOKEN, FakeSession, lock, phones, ringer).app))
+    calls.door, calls.lock = FakeDoor(), lock
+    client = TestClient(TestServer(Server([calls], TOKEN, FakeSession, phones, ringer).app))
     await client.start_server()
     return client, calls
 
@@ -167,7 +178,7 @@ async def test_unlock_failures(lock: object, status: int) -> None:
 
 def test_short_token_is_refused() -> None:
     with pytest.raises(ValueError):
-        Server(Calls(), "short")
+        Server([Calls()], "short")
 
 
 async def test_push_needs_a_data_folder(signed_in) -> None:
@@ -230,4 +241,80 @@ async def test_registering_phones_and_answering_by_name(tmp_path) -> None:
 
     assert (await client.request("DELETE", "/api/phones", json={"token": "t1"}, headers=bearer)).status == 204
     assert ringer.phones == []
+    await client.close()
+
+
+async def test_unlocks_are_in_the_history(tmp_path) -> None:
+    from butler.history import History
+
+    history = History(tmp_path)
+    calls = Calls("2", "Basement")
+    calls.lock = FakeLock()
+    client = TestClient(TestServer(Server([calls], TOKEN, FakeSession, history=history).app))
+    await client.start_server()
+    bearer = {"Authorization": f"Bearer {TOKEN}"}
+    assert (await (await client.get("/api/history", headers=bearer)).json()) == {"events": []}
+    offer = {"type": "offer", "sdp": "v=0"}
+    page = await (await client.post("/api/connect", json={"offer": offer, "name": "Alex"}, headers=bearer)).json()
+    assert (await client.post("/api/unlock", json={"clientId": page["clientId"]}, headers=bearer)).status == 204
+    events = (await (await client.get("/api/history", headers=bearer)).json())["events"]
+    assert [(e["type"], e["door"], e["by"], e["ok"]) for e in events] == [("unlock", "Basement", "Alex", True)]
+    await client.close()
+
+
+async def two_doors() -> tuple[TestClient, Calls, Calls]:
+    ground, basement = Calls("1", "Ground floor"), Calls("2", "Basement")
+    ground.door, basement.door = FakeDoor(), FakeDoor()
+    ground.lock, basement.lock = FakeLock(), FakeLock()
+    client = TestClient(TestServer(Server([ground, basement], TOKEN, FakeSession).app))
+    await client.start_server()
+    return client, ground, basement
+
+
+BEARER = {"Authorization": f"Bearer {TOKEN}"}
+
+
+async def test_the_app_names_the_door() -> None:
+    client, ground, basement = await two_doors()
+    await client.get(f"/?t={TOKEN}")
+    page = await connect(client)
+    assert page["doors"] == [
+        {"id": "1", "name": "Ground floor", "unlock": True, "buttons": 4},
+        {"id": "2", "name": "Basement", "unlock": True, "buttons": 4},
+    ]
+    me = {"clientId": page["clientId"]}
+    basement.door_ringing("c1", 1)
+    assert (await client.post("/api/answer", json=me, headers=POST)).status == 409  # no door: the first, idle
+    assert (await client.post("/api/answer", json={**me, "door": "9"}, headers=POST)).status == 404
+    assert (await client.post("/api/answer", json={**me, "door": "2"}, headers=POST)).status == 204
+    assert basement.holder == page["handle"] and ground.holder == ""
+
+    # One call at a time: the media goes to one door.
+    ground.door_ringing("c2", 3)
+    assert (await client.post("/api/answer", json={**me, "door": "1"}, headers=POST)).status == 409
+
+    assert (await client.post("/api/unlock", json={**me, "door": "2"}, headers=POST)).status == 204
+    assert (basement.lock.unlocks, ground.lock.unlocks) == (1, 0)
+    assert (await client.post("/api/hangup", json=me, headers=POST)).status == 204  # the call it holds
+    assert basement.door.hungup == ["c1"]
+    await client.close()
+
+
+async def test_the_app_streams_every_door_and_the_page_the_first() -> None:
+    client, _, basement = await two_doors()
+
+    async def state(res: object) -> dict:
+        line = (await res.content.readline()).decode()
+        await res.content.readline()
+        return json.loads(line[len("data: ") :])
+
+    app = await client.get("/api/events?doors=all", headers=BEARER)
+    page = await client.get("/api/events", headers=BEARER)
+    assert {(await state(app))["door"] for _ in range(2)} == {"1", "2"}
+    assert (await state(page))["doorName"] == "Ground floor"
+    basement.door_ringing("c1", 2)
+    ringing = await state(app)
+    assert (ringing["door"], ringing["doorName"], ringing["status"]) == ("2", "Basement", "ringing")
+    app.close()
+    page.close()
     await client.close()

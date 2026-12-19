@@ -119,6 +119,11 @@ class DoorCall(context: Context, private val withMic: Boolean, private val onDro
         mic?.setEnabled(on)
     }
 
+    /** Mutes this phone's microphone while talking. */
+    fun mute(muted: Boolean) {
+        if (!closed) mic?.setEnabled(!muted)
+    }
+
     fun close() {
         closed = true
         pc.dispose()

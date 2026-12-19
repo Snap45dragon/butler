@@ -14,6 +14,7 @@
 
     <!-- No backups: the pairing token opens the door. -->
     <application
+        xmlns:tools="http://schemas.android.com/tools"
         android:name=".ButlerApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -29,6 +30,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The call: shows over the lock screen and wakes it, in its own task so closing
+             it returns to wherever the phone was. -->
+        <activity
+            android:name=".CallActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="io.github.snap45dragon.butler.call"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            tools:targetApi="27"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <service
             android:name=".PushService"
             android:exported="false">
