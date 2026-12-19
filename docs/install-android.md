@@ -15,7 +15,8 @@ code.
    - Play Protect may say the app is from an unknown developer: **More details →
      Install anyway**.
    - "App not installed" or "conflicts with an existing package": an earlier test copy
-     is on the phone. Uninstall Butler, install again, and pair again.
+     is on the phone. Uninstall Butler, install again, and pair again (see "Moving from
+     the test app" below).
 
 ## 2. Pair it with butler
 
@@ -34,7 +35,8 @@ it only to phones you trust, and close the terminal afterwards.
 - **Notifications:** Allow. This is how the phone rings.
 - **Microphone:** Allow, to talk to the visitor.
 - **Nearby devices** (Samsung): Allow. Without it the app can't reach butler on the Wi-Fi
-  and keeps saying it's connecting.
+  and keeps saying it's connecting. Samsung may never ask: if Butler keeps connecting,
+  turn it on in Settings → Apps → Butler → Permissions → Nearby devices.
 - **Full-screen calls:** if Butler → Settings shows this item, tap it and allow it, so a
   locked phone shows the call screen.
 - **Battery:** Settings → Apps → Butler → Battery → **Unrestricted**. On Samsung, also
@@ -56,10 +58,17 @@ phone stops ringing), **Unlock** and **Answer**. Unlock opens the door without t
 and ends the call on every phone; on a locked phone it asks for the phone's own unlock
 first.
 
+## Moving from the test app
+
+A phone that had the test build (`butler-debug.apk`) can't install `butler.apk` over it:
+the two are signed with different keys. Uninstall Butler first (long-press the icon →
+Uninstall), install `butler.apk`, then do steps 2 to 4 again: pair, allow the
+permissions, and pick the doors and floors. butler drops the old copy at the next ring.
+
 ## Later
 
 - **Updating:** install the newer `butler.apk` over the old one. Pairing and settings
-  stay.
+  stay. This works only for APKs built with the same release key (android/README.md).
 - **A phone is sold or given away:** Butler → Settings → **Unpair this phone**, then
   uninstall.
 - **A phone is lost:** set a new `BUTLER_WEB_TOKEN` in `secrets.env` and push it

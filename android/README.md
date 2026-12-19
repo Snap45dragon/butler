@@ -24,12 +24,15 @@ keep it, with its password, in your password manager and outside the repo: a pho
 accepts an update signed with the same key, so losing it means uninstalling and pairing
 every phone again.
 
+Use Homebrew's keytool by its full path: a plain `keytool` is macOS's stand-in, which
+says "Unable to locate a Java Runtime" without a system-wide Java.
+
 ```bash
-mkdir -p ~/.config/butler && keytool -genkeypair -keystore ~/.config/butler/release.jks -alias butler -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Butler"
+mkdir -p ~/.config/butler && /opt/homebrew/opt/openjdk@21/bin/keytool -genkeypair -keystore ~/.config/butler/release.jks -alias butler -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Butler"
 ```
 
-keytool asks for a password. Then write `~/.config/butler/signing.properties` (mode 600;
-another path can be given in `BUTLER_SIGNING`):
+keytool asks for a password. Then write `~/.config/butler/signing.properties` (another
+path can be given in `BUTLER_SIGNING`):
 
 ```properties
 storeFile=/Users/<you>/.config/butler/release.jks
@@ -38,11 +41,20 @@ keyAlias=butler
 keyPassword=<the password>
 ```
 
+Make both files readable only by you:
+
+```bash
+chmod 600 ~/.config/butler/release.jks ~/.config/butler/signing.properties
+```
+
+Then build, with `JAVA_HOME` set as above:
+
 ```bash
 android/build.sh
 ```
 
-It runs lint and the tests, then prints the version and the APK's checksum. Raise
+It runs lint and the tests, then prints the version and the APK's checksum. The APK is
+about 50 MB. Raise
 `versionCode` and `versionName` in `app/build.gradle.kts` for each release. A phone with
 the debug build (signed with the debug key) must uninstall it before installing this
 one. Installing on phones: [../docs/install-android.md](../docs/install-android.md).
