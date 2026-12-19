@@ -32,7 +32,8 @@ for door `"1"`.
 ## Call state: `GET /api/events?doors=all`
 
 Server-Sent Events. Each `data:` line is one door's full state as JSON; a `: keep-alive`
-comment comes every 25 s. The first events are each door's current state. Every stream
+comment comes every 10 s; treat 20 s of silence as a broken stream and reconnect (a
+Wi-Fi handover can break it without an error). The first events are each door's current state. Every stream
 carries every door (`?doors=all` is accepted from older apps and changes nothing).
 
 | Field | When | Meaning |

@@ -101,6 +101,9 @@ data class Connected(
     val doorList: List<DoorInfo> get() = doors.ifEmpty { listOf(DoorInfo(FIRST_DOOR, "Front door", unlock)) }
 }
 
+/** Seconds of silence after which the event stream counts as broken: two missed check-ins. */
+const val STREAM_SILENCE_S = 20L
+
 class ApiError(val status: Int, message: String) : Exception(message)
 
 /** butler's API over HTTPS, signed in with the pairing token. */
@@ -176,7 +179,9 @@ class Api(private val pairing: Pairing) {
                 close(ApiError(0, "butler closed the event stream"))
             }
         }
-        val streaming = http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build() // keep-alives every 25 s
+        // butler checks in every 10 s, so 20 s of silence means the connection broke (e.g. on a
+        // Wi-Fi handover): give up and reconnect rather than wait.
+        val streaming = http.newBuilder().readTimeout(STREAM_SILENCE_S, TimeUnit.SECONDS).build()
         val source = EventSources.createFactory(streaming)
             .newEventSource(Request.Builder().url("$base/api/events?doors=all").build(), listener)
         awaitClose { source.cancel() }

@@ -48,7 +48,13 @@ M4: a web notification can't ring like a call.
 - **Done:** a photo of each visitor on the ringing screen, taken over ISAPI
   (`BUTLER_CAMERA_USER`/`BUTLER_CAMERA_PASSWORD`); shown at the door 2026-12-19. The
   fix for photos that arrived cut off is still to see at the door.
-- **Next:** install the signed app on every family phone; connect the second door
+- **Known issue (network, not butler):** after the phone moves to another access point
+  of the wired mesh, it can't reach butler (or anything on the LAN) for 3–5 minutes,
+  though the internet works; moving back fixes it at once. Looks like stale switch or
+  access point state; to look into on the Grandstream side (e.g. 802.11r off, a capture
+  on the server). butler's event stream now checks in every 10 s and the app reconnects
+  after 20 s of silence, which handles connections that break quietly.
+- **Next:** install the signed app (0.4.0) on every family phone; connect the second door
   station and its proxy, and try it.
 - **Done when:** at the door, two or three locked phones ring like a call within ~5 s,
   one answers, and the others show who answered.

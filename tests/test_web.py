@@ -130,6 +130,21 @@ async def test_events_stream_the_state(signed_in) -> None:
     res.close()
 
 
+async def test_a_quiet_stream_checks_in_every_10_seconds(signed_in, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each check-in makes the phone reply, so after a Wi-Fi handover the network learns at
+    # once which access point it is on, and a broken stream shows within 20 s.
+    import butler.web
+
+    assert butler.web.KEEPALIVE == 10
+    monkeypatch.setattr(butler.web, "KEEPALIVE", 0.05)
+    client, _ = signed_in
+    res = await client.get("/api/events")
+    await res.content.readline()  # the door's state
+    await res.content.readline()
+    assert await asyncio.wait_for(res.content.readline(), 1) == b": keep-alive\n"
+    res.close()
+
+
 @pytest.mark.parametrize("lock, status", [(None, 404), (FakeLock(fail=True), 502)])
 async def test_unlock_failures(lock: object, status: int) -> None:
     client, _ = await client_for(lock)

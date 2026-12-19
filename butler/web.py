@@ -17,6 +17,9 @@ from . import calls
 from .bridge import Session
 
 log = logging.getLogger("butler.web")
+# Seconds between check-ins on a quiet event stream. The phone's reply tells a wired mesh
+# which access point it is on after a Wi-Fi handover; the app gives up after 20 s of silence.
+KEEPALIVE = 10
 MAX_CLIENTS = 8  # open app connections
 CSP = "default-src 'none'; frame-ancestors 'none'"  # JSON only: nothing to load or frame
 
@@ -92,7 +95,7 @@ class Server:
         gets = {asyncio.ensure_future(q.get()): q for q in queues}
         try:
             while True:
-                done, _ = await asyncio.wait(gets, timeout=25, return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait(gets, timeout=KEEPALIVE, return_when=asyncio.FIRST_COMPLETED)
                 if not done:
                     await res.write(b": keep-alive\n\n")  # keeps idle connections and proxies open
                 for task in done:
