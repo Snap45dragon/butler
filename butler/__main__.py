@@ -118,7 +118,7 @@ async def start_lock(name: str, lock: object) -> None:
 
 def make_door(a: argparse.Namespace, n: int, d: doors.DoorSettings) -> Calls:
     """Door n's call state, wired to its station and lock."""
-    calls = Calls(d.id, d.name)
+    calls = Calls(d.id, d.name, d.buttons)
     calls.door = Door(
         d.station,
         a.local_ip,

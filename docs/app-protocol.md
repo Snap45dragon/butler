@@ -41,9 +41,10 @@ comment comes every 25 s. The first events are each door's current state. Withou
 | `status` | always | `idle`, `ringing` or `answered` |
 | `since` | always | ISO 8601 time of the last change |
 | `callId`, `button` | ringing, answered | the door's call and the button pressed (1–4) |
+| `buttonName` | ringing, answered | what that button is for, e.g. `First floor` (`BUTLER_BUTTONS`), else `Button 2` |
 | `answeredBy` | answered | the handle of the connection that answered |
 | `answeredName` | answered, if it gave one | the name that connection gave in `/api/connect` |
-| `last` | after a call | `{button, outcome: answered or missed, reason, ended, answeredBy?, answeredName?}` |
+| `last` | after a call | `{button, buttonName, outcome: answered or missed, reason, ended, answeredBy?, answeredName?}` |
 | `lock` | during a call, with a lock | `{status, lock?, door?}`: `status` is `connecting`, `connected`, `retrying`, `unlocking` or `unlocked`; `lock` and `door` are yalexs-ble's `LockStatus` and `DoorStatus` names (`LOCKED`, `UNLOCKED`, `CLOSED`, `OPENED`, …) |
 
 ## The call
@@ -53,8 +54,9 @@ comment comes every 25 s. The first events are each door's current state. Withou
    (all ICE candidates in it; no trickle). The offer sends audio (the microphone,
    muted until this connection holds the call) and receives audio and video. Butler
    answers with `{"clientId", "handle", "unlock": bool, "doors": [{"id", "name", "unlock":
-   bool, "buttons": n}], "answer": {"type": "answer", "sdp"}}` (`unlock` alone is door
-   `"1"`'s; `buttons` is how many call buttons the door has). `clientId` is secret and proves this connection's later requests; `handle`
+   bool, "buttons": n, "buttonNames": [...]}], "answer": {"type": "answer", "sdp"}}` (`unlock` alone is door
+   `"1"`'s; `buttons` is how many call buttons the door has, `buttonNames` what each is for, button
+   1 first). `clientId` is secret and proves this connection's later requests; `handle`
    is public (it shows up as `answeredBy`). Connect while idle, so answering is instant.
    At most 8 connections; `503` beyond.
 2. `POST /api/answer {"clientId", "door"}`: `204` answered. `409` if nobody is ringing
@@ -76,7 +78,7 @@ connection drops, connect again. If it held the call, butler hangs up.
 the data folder, so it needs `--data`; without it the list is empty). Each event has
 `type` and `time` (ISO 8601):
 
-- `{"type": "call", "door", "button", "outcome": "answered" or "missed", "by"?}`: `by` is
+- `{"type": "call", "door", "button", "buttonName", "outcome": "answered" or "missed", "by"?}`: `by` is
   the answering phone's name, or `a phone`.
 - `{"type": "unlock", "door", "by", "ok": bool}`: who tried to unlock and whether it worked.
 
@@ -96,9 +98,9 @@ the data folder, so it needs `--data`; without it the list is empty). Each event
 
 | `type` | Extra fields | The app |
 | --- | --- | --- |
-| `ring` | `button` | rings like an incoming call: ringtone, Answer and Decline, full screen when locked |
-| `answered` | `button`, `by` (the answering phone's name, or `another phone`) | stops ringing; shows "Answered by …" quietly |
-| `missed` | `button` | stops ringing; shows "Missed visitor" |
+| `ring` | `button`, `buttonName` | rings like an incoming call: ringtone, Answer and Decline, full screen when locked |
+| `answered` | `button`, `buttonName`, `by` (the answering phone's name, or `another phone`) | stops ringing; shows "Answered by …" quietly |
+| `missed` | `button`, `buttonName` | stops ringing; shows "Missed visitor" |
 
 An app stops ringing on its own about 70 s after `ring`, in case a message is lost. Each
 phone can turn ringing off per door and per button (e.g. only button 2 at the basement); that

@@ -94,7 +94,7 @@ private fun StatusCard(screen: Screen, openCall: () -> Unit, answer: () -> Unit)
                 Column(Modifier.weight(1f)) {
                     Text(v.text, style = MaterialTheme.typography.titleLarge)
                     val sub = when {
-                        v.ringing -> screen.call?.let { where(it, it.button) }
+                        v.ringing -> screen.call?.let { where(it) }
                         v.talking -> screen.call?.doorName?.let { "$it · on this phone" } ?: "On this phone"
                         else -> lastText(screen.call, screen.doorList.size)?.let { "Last: $it" }
                     }

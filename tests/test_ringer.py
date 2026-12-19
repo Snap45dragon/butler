@@ -47,6 +47,12 @@ def test_messages(old: dict, new: dict, types: list[str]) -> None:
 def test_answered_names_the_phone() -> None:
     assert messages(RINGING, ANSWERED)[0]["by"] == "Alex"
     assert messages(RINGING, ANSWERED)[0]["button"] == "2"  # phones that don't follow it skip it
+    assert messages(IDLE, {**RINGING, "buttonName": "First floor"})[0]["buttonName"] == "First floor"
+    assert (
+        messages(RINGING, {**MISSED, "last": {**MISSED["last"], "buttonName": "First floor"}})[0]["buttonName"]
+        == "First floor"
+    )
+    assert messages(IDLE, RINGING)[0]["buttonName"] == "Button 2"  # from a state without names
     assert messages(RINGING, {**ANSWERED, "answeredName": ""})[0]["by"] == "another phone"
     assert messages(IDLE, RINGING)[0]["button"] == "2"
     ring = messages(IDLE, {**RINGING, "door": "2", "doorName": "Basement"})[0]

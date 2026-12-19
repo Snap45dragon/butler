@@ -25,7 +25,7 @@ class FakeDoor:
 
 
 async def test_calls_are_recorded(tmp_path) -> None:
-    calls = Calls("2", "Basement")
+    calls = Calls("2", "Basement", ("Ground floor", "First floor"))
     calls.door, calls.history = FakeDoor(), History(tmp_path)
     calls.door_ringing("c1", 2)
     calls.door_ended("c1", 2, "no answer")
@@ -35,6 +35,13 @@ async def test_calls_are_recorded(tmp_path) -> None:
     assert calls.state["last"]["answeredName"] == "Alex"
     events = [{k: v for k, v in e.items() if k != "time"} for e in calls.history.recent()]
     assert events == [
-        {"type": "call", "door": "Basement", "button": 1, "outcome": "answered", "by": "Alex"},
-        {"type": "call", "door": "Basement", "button": 2, "outcome": "missed"},
+        {
+            "type": "call",
+            "door": "Basement",
+            "button": 1,
+            "buttonName": "Ground floor",
+            "outcome": "answered",
+            "by": "Alex",
+        },
+        {"type": "call", "door": "Basement", "button": 2, "buttonName": "First floor", "outcome": "missed"},
     ]

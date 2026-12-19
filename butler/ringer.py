@@ -60,6 +60,9 @@ def messages(old: dict, new: dict) -> list[dict[str, str]]:
         out.append({"type": "missed", "call": old["callId"], "button": str(last["button"])})
     stamp = datetime.now(UTC).isoformat()
     door = {"door": str(new.get("door", "1")), "doorName": str(new.get("doorName", ""))}
+    for m in out:  # the button's name, e.g. "First floor", from the state that has it
+        named = new if new.get("callId") == m["call"] else last
+        m["buttonName"] = str(named.get("buttonName") or f"Button {m['button']}")
     return [m | door | {"time": stamp} for m in out]
 
 

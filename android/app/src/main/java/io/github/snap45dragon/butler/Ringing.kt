@@ -22,6 +22,7 @@ sealed interface Push {
         override val button: String,
         override val door: String = FIRST_DOOR,
         override val doorName: String = "",
+        val buttonName: String = "", // e.g. "First floor"; empty from older butlers
     ) : Push
 
     data class Answered(
@@ -38,6 +39,7 @@ sealed interface Push {
         val time: String,
         override val door: String = FIRST_DOOR,
         override val doorName: String = "",
+        val buttonName: String = "",
     ) : Push
 
     companion object {
@@ -46,19 +48,19 @@ sealed interface Push {
             val door = data["door"] ?: FIRST_DOOR
             val name = data["doorName"].orEmpty()
             return when (data["type"]) {
-                "ring" -> Ring(call, data["button"].orEmpty(), door, name)
+                "ring" -> Ring(call, data["button"].orEmpty(), door, name, data["buttonName"].orEmpty())
                 "answered" -> Answered(call, data["by"] ?: "another phone", door, name, data["button"].orEmpty())
-                "missed" -> Missed(call, data["button"].orEmpty(), data["time"].orEmpty(), door, name)
+                "missed" -> Missed(call, data["button"].orEmpty(), data["time"].orEmpty(), door, name, data["buttonName"].orEmpty())
                 else -> null
             }
         }
     }
 }
 
-/** "Basement · Button 2", or "Button 2" from a butler with one door. */
+/** "Basement · First floor", or "First floor" from a butler with one door. */
 fun ringText(push: Push.Ring): String =
     if (push.call == Ringing.TEST_CALL) "Test ring: Decline to stop"
-    else listOf(push.doorName, "Button ${push.button}").filter { it.isNotEmpty() }.joinToString(" · ")
+    else listOf(push.doorName, buttonLabel(push.button, push.buttonName)).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** What the quiet follow-up notification says once a call stops ringing. */
 fun afterText(push: Push): String? {
@@ -66,7 +68,7 @@ fun afterText(push: Push): String? {
     return when (push) {
         is Push.Ring -> null
         is Push.Answered -> "Answered by ${push.by}$at"
-        is Push.Missed -> "Missed visitor$at (button ${push.button}) at ${time(push.time)}"
+        is Push.Missed -> "Missed visitor$at (${buttonLabel(push.button, push.buttonName)}) at ${time(push.time)}"
     }
 }
 

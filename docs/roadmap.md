@@ -37,7 +37,8 @@ a web notification can't ring like a call.
   Settings (name, ringing checks, pair again, unpair).
 - **Built:** several doors (e.g. ground floor and basement): each door station with its
   own lock and Bluetooth proxy; the app shows which door is calling, unlocks each, and
-  each phone picks which doors and buttons ring it. The second station isn't on the network yet.
+  each phone picks which doors and buttons ring it. `BUTLER_BUTTONS` names the buttons
+  (one per floor), so the app says whom the visitor wants: "Basement · First floor". The second station isn't on the network yet.
 - **Next:** connect the second door station and its proxy, try it, then M4.
 - **Done when:** at the door, two or three locked phones ring like a call within ~5 s,
   one answers, and the others show who answered.

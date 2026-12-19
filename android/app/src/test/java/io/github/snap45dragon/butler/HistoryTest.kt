@@ -20,6 +20,10 @@ class HistoryTest {
         assertEquals(Kind.UNLOCK_FAILED, line(HistoryEvent("unlock", now, by = "Sam", ok = false)).kind)
         assertEquals(Kind.OTHER, line(HistoryEvent("reboot", now)).kind)
         assertEquals("Basement · Button 1", line(HistoryEvent("call", now, door = "Basement", button = 1, outcome = "missed")).detail)
+        assertEquals(
+            "Basement · First floor",
+            line(HistoryEvent("call", now, door = "Basement", button = 2, buttonName = "First floor", outcome = "missed")).detail,
+        )
         assertEquals("Basement", line(HistoryEvent("unlock", now, door = "Basement", by = "Sam", ok = true)).detail)
     }
 
@@ -36,7 +40,8 @@ class HistoryTest {
     fun `describes the last visitor`() {
         assertNull(lastText(null))
         fun idle(last: LastCall) = CallState("idle", since = now, last = last)
-        assert(lastText(idle(LastCall(4, "missed", now))).orEmpty().startsWith("Missed visitor · button 4 · "))
-        assert(lastText(idle(LastCall(2, "answered", now, answeredName = "Alex"))).orEmpty().startsWith("Answered by Alex · button 2"))
+        assert(lastText(idle(LastCall(4, "missed", now))).orEmpty().startsWith("Missed visitor · Button 4 · "))
+        assert(lastText(idle(LastCall(2, "answered", now, answeredName = "Alex"))).orEmpty().startsWith("Answered by Alex · Button 2"))
+        assert(lastText(idle(LastCall(2, "missed", now, buttonName = "First floor"))).orEmpty().startsWith("Missed visitor · First floor · "))
     }
 }

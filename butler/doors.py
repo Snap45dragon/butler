@@ -3,13 +3,15 @@
 The first door uses the plain names (BUTLER_DOOR, BUTLER_LOCK_ADDRESS, …); door n uses
 the same names with _n after the first word: BUTLER_DOOR_2, BUTLER_DOOR_2_NAME,
 BUTLER_LOCK_2_ADDRESS, BUTLER_PROXY_2_HOST, and so on. Each door station gets its own
-SIP and media ports, and each lock its own Bluetooth proxy.
+SIP and media ports, and each lock its own Bluetooth proxy. BUTLER_BUTTONS names the call
+buttons, the same at every door: e.g. "Ground floor, First floor, Second floor, Third floor".
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 MAX_DOORS = 4
+MAX_BUTTONS = 4  # a KV8413's call buttons (door.BUTTONS)
 LOCK_PARTS = ("PROXY_HOST", "LOCK_ADDRESS", "LOCK_KEY", "LOCK_SLOT")
 
 
@@ -34,6 +36,7 @@ class DoorSettings:
     name: str  # shown to people, e.g. "Basement"
     station: str  # the door station's SIP server, host:5065
     lock: LockSettings | None
+    buttons: tuple[str, ...] = ()  # button n's name is buttons[n - 1]; may be shorter
 
 
 def lock_settings(s: Mapping[str, str], n: int) -> LockSettings | None:
@@ -51,10 +54,25 @@ def lock_settings(s: Mapping[str, str], n: int) -> LockSettings | None:
     return LockSettings(s[var(n, "PROXY_HOST")], key, s[var(n, "LOCK_ADDRESS")], s[var(n, "LOCK_KEY")], slot)
 
 
+def button_names(s: Mapping[str, str]) -> tuple[str, ...]:
+    """BUTLER_BUTTONS: the buttons' names, comma-separated, button 1 first."""
+    raw = s.get("BUTLER_BUTTONS", "").strip()
+    if not raw:
+        return ()
+    names = tuple(n.strip() for n in raw.split(","))
+    if len(names) > MAX_BUTTONS:
+        raise ValueError(f"BUTLER_BUTTONS: up to {MAX_BUTTONS} names, button 1 first")
+    if not all(names):
+        raise ValueError("BUTLER_BUTTONS: a name is empty")
+    if any(len(n) > 40 for n in names):
+        raise ValueError("BUTLER_BUTTONS: each name up to 40 characters")
+    return names
+
+
 def read(s: Mapping[str, str], first: str | None = None) -> list[DoorSettings]:
     """The doors in the settings; `first` (from --door) overrides BUTLER_DOOR. Raises
     ValueError with a message for people."""
-    doors = []
+    doors, buttons = [], button_names(s)
     for n in range(1, MAX_DOORS + 1):
         station = (first if n == 1 else None) or s.get(var(n, "DOOR"))
         if not station:
@@ -66,7 +84,7 @@ def read(s: Mapping[str, str], first: str | None = None) -> list[DoorSettings]:
         name = (s.get(var(n, "DOOR_NAME")) or "").strip() or ("Front door" if n == 1 else f"Door {n}")
         if len(name) > 40:
             raise ValueError(f"{var(n, 'DOOR_NAME')}: up to 40 characters")
-        doors.append(DoorSettings(str(n), name, station, lock_settings(s, n)))
+        doors.append(DoorSettings(str(n), name, station, lock_settings(s, n), buttons))
     for n in range(len(doors) + 2, MAX_DOORS + 2):
         if s.get(var(n, "DOOR")):
             raise ValueError(f"{var(n, 'DOOR')} is set but {var(n - 1, 'DOOR')} isn't; number the doors 2, 3, …")

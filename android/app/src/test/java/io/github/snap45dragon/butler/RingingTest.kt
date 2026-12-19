@@ -33,10 +33,16 @@ class RingingTest {
     fun `says what happened once ringing stops`() {
         assertNull(afterText(Push.Ring("c1", "2")))
         assertEquals("Answered by Alex", afterText(Push.Answered("c1", "Alex")))
-        assert(afterText(Push.Missed("c1", "2", time)).orEmpty().startsWith("Missed visitor (button 2) at "))
+        assert(afterText(Push.Missed("c1", "2", time)).orEmpty().startsWith("Missed visitor (Button 2) at "))
+        assert(afterText(Push.Missed("c1", "2", time, "2", "Basement", "First floor")).orEmpty().startsWith("Missed visitor at the Basement (First floor) at "))
         assertEquals("Answered by Alex at the Basement", afterText(Push.Answered("c1", "Alex", "2", "Basement")))
         assertEquals("Basement · Button 2", ringText(Push.Ring("c1", "2", "2", "Basement")))
         assertEquals("Button 2", ringText(Push.Ring("c1", "2")))
+        assertEquals("Basement · First floor", ringText(Push.Ring("c1", "2", "2", "Basement", "First floor")))
+        assertEquals(
+            Push.Ring("c1", "2", "2", "Basement", "First floor"),
+            Push.parse(mapOf("type" to "ring", "call" to "c1", "button" to "2", "door" to "2", "doorName" to "Basement", "buttonName" to "First floor")),
+        )
     }
 
     @Test

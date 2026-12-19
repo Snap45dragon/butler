@@ -23,6 +23,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -61,11 +63,12 @@ fun SettingsScreen(screen: Screen, door: Door, pairAgain: () -> Unit) {
             val doors = screen.doorList.ifEmpty { listOf(DoorInfo(FIRST_DOOR, "Front door", false)) }
             doors.forEach { d ->
                 val count = d.buttonCount
+                val names = (1..count).map(d::buttonName)
                 val ringing = Rings.buttons(screen.ringsOff, d.id, count)
                 Switch(
                     R.drawable.sym_doorbell,
                     if (doors.size == 1) "Ring this phone" else "Ring for ${d.name}",
-                    Rings.detail(screen.ringsOff, d.id, count),
+                    Rings.detail(screen.ringsOff, d.id, names),
                     ringing.isNotEmpty(),
                 ) { on ->
                     door.setRings(d.id, on)
@@ -75,7 +78,7 @@ fun SettingsScreen(screen: Screen, door: Door, pairAgain: () -> Unit) {
                     }
                 }
                 if (ringing.isNotEmpty() && count > 1) {
-                    ButtonChoice(count, ringing) { button, on -> door.setRings(d.id, on, button) }
+                    ButtonChoice(names, ringing) { button, on -> door.setRings(d.id, on, button) }
                 }
                 Divider()
             }
@@ -179,26 +182,26 @@ private fun Switch(@DrawableRes icon: Int, title: String, detail: String, on: Bo
     }
 }
 
-/** One chip per call button: the buttons that ring this phone are ticked. */
+/** One chip per call button (e.g. a floor): the ones that ring this phone are ticked. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ButtonChoice(count: Int, ringing: List<Int>, set: (button: Int, on: Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+private fun ButtonChoice(names: List<String>, ringing: List<Int>, set: (button: Int, on: Boolean) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Buttons", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        (1..count).forEach { b ->
+        names.forEachIndexed { i, name ->
+            val b = i + 1
             val on = b in ringing
             FilterChip(
                 selected = on,
                 onClick = { set(b, !on) },
-                label = { Text("$b") },
+                label = { Text(name) },
                 leadingIcon = if (on) ({ Sym(R.drawable.sym_check, size = 16.dp) }) else null,
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                 ),
-                modifier = Modifier.semantics { contentDescription = "Button $b ${if (on) "rings" else "doesn't ring"}" },
+                modifier = Modifier.semantics { contentDescription = "$name ${if (on) "rings" else "doesn't ring"}" },
             )
         }
     }

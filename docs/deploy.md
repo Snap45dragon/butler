@@ -244,6 +244,7 @@ the app shows which door is calling. For the second:
    (docs/kv8413-findings.md): private SIP on port 5065 and the buttons' room numbers.
 2. In `secrets.env`, fill in the "A second door" block: `BUTLER_DOOR_2`, a name for each
    door (`BUTLER_DOOR_NAME`, `BUTLER_DOOR_2_NAME`), and the lock and proxy values.
+   `BUTLER_BUTTONS` names the call buttons for both doors (e.g. one per floor).
 3. Flash its proxy: `deploy/esphome/flash.sh 2`. Check its lock from your computer:
    `.venv/bin/python -m butler.try_lock --door 2`.
 4. `deploy/push-secrets.sh root@<server-ip>`. butler's log then lists each door:

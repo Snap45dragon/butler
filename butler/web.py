@@ -210,7 +210,8 @@ class Server:
                         "id": d.id,
                         "name": d.name,
                         "unlock": d.lock is not None,
-                        "buttons": d.door.buttons if d.door else 0,
+                        "buttons": (n := d.door.buttons if d.door else 0),
+                        "buttonNames": [d.button_name(b) for b in range(1, n + 1)],  # e.g. "First floor"
                     }
                     for d in self.doors.values()
                 ],

@@ -161,7 +161,9 @@ private fun CallScreen(screen: Screen, door: Door, unlock: () -> Unit, decline: 
         Spacer(Modifier.height(4.dp))
         val sub = when {
             v.talking -> screen.talkingSince?.let { elapsed(it) }
-            else -> screen.call?.let { c -> (c.button ?: c.last?.button)?.let { "Button $it" } }
+            else -> screen.call?.let { c ->
+                c.button?.let { buttonLabel(it, c.buttonName) } ?: c.last?.let { buttonLabel(it.button, it.buttonName) }
+            }
         }
         Text(sub ?: " ", style = MaterialTheme.typography.bodyLarge, color = Brand.Muted)
 

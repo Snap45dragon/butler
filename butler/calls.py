@@ -59,8 +59,8 @@ def now() -> str:
 class Calls:
     """Implements door.Handler. Everything runs on the event loop, so no locks."""
 
-    def __init__(self, id: str = "1", name: str = "Front door") -> None:
-        self.id, self.name = id, name  # the door's, from doors.DoorSettings
+    def __init__(self, id: str = "1", name: str = "Front door", buttons: tuple[str, ...] = ()) -> None:
+        self.id, self.name, self.buttons = id, name, buttons  # the door's, from doors.DoorSettings
         self.door: Door | None = None  # set once the door exists: each needs the other
         self.lock: Lock | None = None  # connected while a call rings or is answered
         self.state: dict = {"status": "idle", "since": now()}
@@ -81,6 +81,10 @@ class Calls:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self.subs.discard(q)
 
+    def button_name(self, button: int) -> str:
+        """What people call the button, e.g. "First floor"; "Button 2" without a name."""
+        return self.buttons[button - 1] if 0 < button <= len(self.buttons) else f"Button {button}"
+
     def view(self) -> dict:
         """The state as published: tagged with the door, as several doors share a stream."""
         return {**self.state, "door": self.id, "doorName": self.name}
@@ -99,6 +103,7 @@ class Calls:
             "status": "ringing",
             "callId": call_id,
             "button": button,
+            "buttonName": self.button_name(button),
             "since": now(),
             "last": self.state.get("last"),
         }
@@ -110,14 +115,23 @@ class Calls:
         if call_id != self.state.get("callId"):
             return  # a call we never saw ring
         answered = self.state["status"] == "answered"
-        last = {"button": button, "outcome": "answered" if answered else "missed", "reason": reason, "ended": now()}
+        outcome = "answered" if answered else "missed"
+        last = {
+            "button": button,
+            "buttonName": self.button_name(button),
+            "outcome": outcome,
+            "reason": reason,
+            "ended": now(),
+        }
         if answered:
             last["answeredBy"] = self.state["answeredBy"]
             if name := self.state.get("answeredName"):
                 last["answeredName"] = name
         if self.history:
             by = {"by": last.get("answeredName", "a phone")} if answered else {}
-            self.history.add("call", door=self.name, button=button, outcome=last["outcome"], **by)
+            self.history.add(
+                "call", door=self.name, button=button, buttonName=last["buttonName"], outcome=outcome, **by
+            )
         self.state = {"status": "idle", "since": now(), "last": last}
         self.holder, self.peer = "", None
         if self.lock:

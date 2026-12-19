@@ -28,15 +28,18 @@ fun active(calls: Collection<CallState>, handle: String?): CallState? =
         ?: calls.firstOrNull { it.status == "answered" }
         ?: calls.maxByOrNull { it.last?.ended.orEmpty() }
 
-/** "Basement · Button 2"; just the button for a butler with one door. */
-fun where(s: CallState, button: Int?): String =
-    listOfNotNull(s.doorName, button?.let { "Button $it" }).joinToString(" · ")
+/** What people call a button: its name from butler (e.g. "First floor"), else "Button 2". */
+fun buttonLabel(button: Any?, name: String?): String = name?.takeIf { it.isNotBlank() } ?: "Button $button"
+
+/** "Basement · First floor": the door and whom the visitor wants; no door with one door. */
+fun where(s: CallState): String =
+    listOfNotNull(s.doorName, s.button?.let { buttonLabel(it, s.buttonName) }).joinToString(" · ")
 
 /** The last visitor at the door [s] is for, for the home screen; null before the first. */
 fun lastText(s: CallState?, doors: Int = 1): String? = s?.last?.let {
     val who = if (it.outcome == "missed") "Missed visitor" else "Answered by ${it.answeredName ?: "a phone"}"
     val at = s.doorName?.takeIf { doors > 1 }?.let { " · $it" }.orEmpty()
-    "$who$at · button ${it.button} · ${whenText(it.ended)}"
+    "$who$at · ${buttonLabel(it.button, it.buttonName)} · ${whenText(it.ended)}"
 }
 
 /** The lock's progress during a call, or null when there is nothing to say. */
@@ -55,7 +58,7 @@ data class Line(val kind: Kind, val title: String, val detail: String)
 
 /** One history entry as the history page shows it. */
 fun line(e: HistoryEvent): Line {
-    val button = listOfNotNull(e.door, "Button ${e.button}").joinToString(" · ")
+    val button = listOfNotNull(e.door, buttonLabel(e.button, e.buttonName)).joinToString(" · ")
     return when {
         e.type == "call" && e.outcome == "missed" -> Line(Kind.MISSED, "Missed visitor", button)
         e.type == "call" -> Line(Kind.ANSWERED, "Answered by ${e.by ?: "a phone"}", button)

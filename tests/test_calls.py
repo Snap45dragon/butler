@@ -94,6 +94,16 @@ async def test_hangup_and_end() -> None:
     assert state["last"]["answeredBy"] == "alice"
 
 
+def test_buttons_carry_their_names() -> None:
+    c = Calls("1", "Ground floor", ("Ground floor", "First floor"))
+    c.door_ringing("c1", 2)
+    assert c.view()["buttonName"] == "First floor"
+    c.door_ended("c1", 2, "cancelled")
+    assert c.view()["last"]["buttonName"] == "First floor"
+    c.door_ringing("c2", 4)  # a button without a name
+    assert c.view()["buttonName"] == "Button 4"
+
+
 async def test_missed_call_and_peer_gone() -> None:
     c = ringing()
     c.door_ended("other", 1, "cancelled")  # a call we never saw ring

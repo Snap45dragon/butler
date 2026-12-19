@@ -263,7 +263,8 @@ async def test_unlocks_are_in_the_history(tmp_path) -> None:
 
 
 async def two_doors() -> tuple[TestClient, Calls, Calls]:
-    ground, basement = Calls("1", "Ground floor"), Calls("2", "Basement")
+    floors = ("Ground floor", "First floor", "Second floor", "Third floor")
+    ground, basement = Calls("1", "Ground floor", floors), Calls("2", "Basement", floors)
     ground.door, basement.door = FakeDoor(), FakeDoor()
     ground.lock, basement.lock = FakeLock(), FakeLock()
     client = TestClient(TestServer(Server([ground, basement], TOKEN, FakeSession).app))
@@ -272,6 +273,7 @@ async def two_doors() -> tuple[TestClient, Calls, Calls]:
 
 
 BEARER = {"Authorization": f"Bearer {TOKEN}"}
+FLOORS = ["Ground floor", "First floor", "Second floor", "Third floor"]
 
 
 async def test_the_app_names_the_door() -> None:
@@ -279,8 +281,8 @@ async def test_the_app_names_the_door() -> None:
     await client.get(f"/?t={TOKEN}")
     page = await connect(client)
     assert page["doors"] == [
-        {"id": "1", "name": "Ground floor", "unlock": True, "buttons": 4},
-        {"id": "2", "name": "Basement", "unlock": True, "buttons": 4},
+        {"id": "1", "name": "Ground floor", "unlock": True, "buttons": 4, "buttonNames": FLOORS},
+        {"id": "2", "name": "Basement", "unlock": True, "buttons": 4, "buttonNames": FLOORS},
     ]
     me = {"clientId": page["clientId"]}
     basement.door_ringing("c1", 1)

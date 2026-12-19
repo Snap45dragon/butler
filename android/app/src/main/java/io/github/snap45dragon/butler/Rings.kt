@@ -19,13 +19,13 @@ object Rings {
     fun buttons(off: Set<String>, door: String, count: Int): List<Int> =
         (1..count).filter { rings(off, door, it.toString()) }
 
-    /** What Settings says under a door's switch. */
-    fun detail(off: Set<String>, door: String, count: Int): String {
-        val on = buttons(off, door, count)
+    /** What Settings says under a door's switch; [names] are its buttons', e.g. "First floor". */
+    fun detail(off: Set<String>, door: String, names: List<String>): String {
+        val on = buttons(off, door, names.size)
         return when {
             on.isEmpty() -> "Off: visitors only show in History"
-            on.size == count -> "Rings like a call for every button"
-            else -> "Rings for button${if (on.size > 1) "s" else ""} ${on.joinToString(", ")}"
+            on.size == names.size -> "Rings like a call for every visitor"
+            else -> "Rings for " + on.joinToString(", ") { names[it - 1] }
         }
     }
 

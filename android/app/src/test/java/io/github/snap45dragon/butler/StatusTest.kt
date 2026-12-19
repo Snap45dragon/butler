@@ -38,11 +38,12 @@ class StatusTest {
     @Test
     fun `names the door when there are several`() {
         val ringing = CallState("ringing", door = "2", doorName = "Basement", since = since, button = 2)
-        assertEquals("Basement · Button 2", where(ringing, 2))
-        assertEquals("Button 2", where(ringing.copy(doorName = null), 2))
+        assertEquals("Basement · Button 2", where(ringing))
+        assertEquals("Button 2", where(ringing.copy(doorName = null)))
+        assertEquals("Basement · First floor", where(ringing.copy(buttonName = "First floor")))
         val missed = ringing.copy(status = "idle", last = LastCall(2, "missed", since))
-        assert(lastText(missed, doors = 2).orEmpty().startsWith("Missed visitor · Basement · button 2 · "))
-        assert(lastText(missed, doors = 1).orEmpty().startsWith("Missed visitor · button 2 · "))
+        assert(lastText(missed, doors = 2).orEmpty().startsWith("Missed visitor · Basement · Button 2 · "))
+        assert(lastText(missed, doors = 1).orEmpty().startsWith("Missed visitor · Button 2 · "))
     }
 
     @Test

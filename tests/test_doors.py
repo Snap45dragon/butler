@@ -47,6 +47,13 @@ def test_two_doors_each_with_a_lock_and_proxy() -> None:
     assert read(s | {"BUTLER_PROXY_2_KEY": "k2"}, "192.0.2.10:5065")[1].lock.proxy_key == "k2"
 
 
+def test_buttons_are_named_for_every_door() -> None:
+    s = {"BUTLER_DOOR_2": "192.0.2.11:5065", "BUTLER_BUTTONS": "Ground floor, First floor,Second floor ,Third floor"}
+    first, second = read(s, "192.0.2.10:5065")
+    assert first.buttons == second.buttons == ("Ground floor", "First floor", "Second floor", "Third floor")
+    assert read({"BUTLER_DOOR": "192.0.2.10:5065"})[0].buttons == ()
+
+
 def test_the_proxy_alone_sets_up_no_lock() -> None:
     assert read({"BUTLER_DOOR": "192.0.2.10:5065", "BUTLER_PROXY_HOST": "192.0.2.30"})[0].lock is None
 
@@ -73,6 +80,9 @@ def test_the_proxy_alone_sets_up_no_lock() -> None:
             {"BUTLER_DOOR": "192.0.2.10:5065", "BUTLER_DOOR_2": "192.0.2.11:5065", "BUTLER_DOOR_2_NAME": "Front door"},
             "its own name",
         ),
+        ({"BUTLER_DOOR": "192.0.2.10:5065", "BUTLER_BUTTONS": "a,b,c,d,e"}, "up to 4"),
+        ({"BUTLER_DOOR": "192.0.2.10:5065", "BUTLER_BUTTONS": "Ground floor,,First floor"}, "empty"),
+        ({"BUTLER_DOOR": "192.0.2.10:5065", "BUTLER_BUTTONS": "x" * 41}, "40 characters"),
     ],
 )
 def test_bad_settings(settings: dict, message: str) -> None:

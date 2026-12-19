@@ -27,9 +27,17 @@ const val FIRST_DOOR = "1"
 
 /** A door station butler answers, with its lock if it has one. */
 @Serializable
-data class DoorInfo(val id: String, val name: String, val unlock: Boolean, val buttons: Int = 0) {
+data class DoorInfo(
+    val id: String,
+    val name: String,
+    val unlock: Boolean,
+    val buttons: Int = 0,
+    val buttonNames: List<String> = emptyList(), // e.g. "First floor"; empty from older butlers
+) {
     /** Its call buttons; butlers before button counts had KV8413 doors with four. */
-    val buttonCount: Int get() = buttons.takeIf { it > 0 } ?: 4
+    val buttonCount: Int get() = maxOf(buttons, buttonNames.size).takeIf { it > 0 } ?: 4
+
+    fun buttonName(button: Int): String = buttonLabel(button, buttonNames.getOrNull(button - 1))
 }
 
 @Serializable
@@ -43,6 +51,7 @@ data class LastCall(
     val reason: String? = null,
     val answeredBy: String? = null,
     val answeredName: String? = null,
+    val buttonName: String? = null,
 )
 
 @Serializable
@@ -53,6 +62,7 @@ data class CallState(
     val since: String,
     val callId: String? = null,
     val button: Int? = null,
+    val buttonName: String? = null, // e.g. "First floor": whom the visitor wants
     val answeredBy: String? = null,
     val answeredName: String? = null,
     val last: LastCall? = null,
@@ -66,6 +76,7 @@ data class HistoryEvent(
     val time: String,
     val door: String? = null, // the door's name, on butlers with several
     val button: Int? = null,
+    val buttonName: String? = null,
     val outcome: String? = null,
     val by: String? = null,
     val ok: Boolean? = null,
