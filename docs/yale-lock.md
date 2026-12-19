@@ -146,6 +146,10 @@ Assistant or butler, so deleting the VM or using the key doesn't change it.
   then has its own slot, unaffected by changes to your account, and can be revoked alone.
 - Keep `secrets.env` (with the three values) in a password manager.
 - If the key does change, unlocks fail with an authentication error in butler's log.
+  `python -m butler.try_lock --debug` then shows the Bluetooth link coming up and the lock
+  answering the first encrypted write (the key exchange) with GATT error 133 and
+  disconnecting. Seen once (2026-12-19): the key stopped working after two owners were
+  invited from the Yale app; the cause wasn't confirmed. Extracting it again fixed it.
 
 Rejected ways to get the key: reading `ModelDatabase.db` from the Yale Home app on a
 rooted Android phone, a patched debuggable APK, and borrowing Home Assistant's OAuth

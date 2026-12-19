@@ -1,5 +1,9 @@
 # Web Push plan: doorbell alerts with an installable web app
 
+> **Replaced 2026-12-19** by the Android app ([mobile-app-plan.md](mobile-app-plan.md)):
+> on a phone, a web notification played one quiet default sound and Android ignored the
+> ringtone chosen for it. Kept for the research.
+
 Phase 2 of the [roadmap](roadmap.md). Phones use the installable web app; there is no
 native app. Platform rules were checked on 2026-11-14 (Chrome 157 on Android); the
 sources are at the end. Lines marked *(to test)* are inferred from documentation or

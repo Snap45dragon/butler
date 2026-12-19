@@ -1,10 +1,10 @@
 # Butler: doorbell system
 
 Standalone video doorbell for a Hikvision KV8413 villa door station: a Python (asyncio)
-service with a call page (becoming an installable web app with Web Push) and an Unlock
+service, an Android app that rings like a call (Kotlin, in `android/`), and an Unlock
 button for the Yale lock over Bluetooth. Start with `README.md`; the design is
 `docs/architecture.md`, the device reference `docs/kv8413-findings.md`, and status and
-next steps `docs/roadmap.md`.
+next steps `docs/roadmap.md`, the app plan `docs/mobile-app-plan.md`.
 
 ## Working agreements
 
@@ -15,8 +15,9 @@ next steps `docs/roadmap.md`.
 - Verify library versions, APIs and licences before depending on them.
 - Never log or commit secrets. All secrets live in `secrets.env` (git-ignored); see
   `docs/deploy.md`.
-- Keep business logic in Python. The web app stays plain JS with no build step. Phones
-  use the installable web app (PWA); there is no native app.
+- Keep business logic in Python. Phones use the native Android app (Kotlin, Compose); the
+  web app is being removed (docs/mobile-app-plan.md). Keep the server's API
+  platform-neutral (docs/app-protocol.md) so an iPhone app can follow.
 - Keep the door, notifier and unlocker duck-typed (Protocols) so tests can fake them.
 - Unlocking goes through the Yale lock only. Never send the door's `lockNum` or ISAPI door
   commands.
@@ -30,10 +31,11 @@ next steps `docs/roadmap.md`.
 - Test: `.venv/bin/pytest`
 - Lint: `.venv/bin/ruff check . && .venv/bin/ruff format --check .`
 - Package for the server: `deploy/build.sh` (see `docs/deploy.md`)
+- Android app: `cd android && ./gradlew lintDebug testDebugUnitTest assembleDebug` (lint catches calls newer than minSdk) (see `android/README.md`)
 
 ## Dependencies (verified 2026-12-12)
 
 aiohttp 3.14 (Apache-2.0), aiortc 1.17 (BSD-3, with PyAV/FFmpeg), yalexs-ble 10.0
-(Apache-2.0), bleak-esphome 4.1 (MIT), habluetooth 7.3 (Apache-2.0), cryptography 51 (Apache-2.0 or BSD-3), aioesphomeapi 46
+(Apache-2.0), bleak-esphome 4.1 (MIT), habluetooth 7.3 (Apache-2.0), cryptography 51 (Apache-2.0 or BSD-3), segno 1.6 (BSD), aioesphomeapi 46
 (MIT). Server: Debian 13 with certbot and certbot-dns-cloudflare 4.0.0 (Apache-2.0).
 Proxy: ESPHome 2026.11.

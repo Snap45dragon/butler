@@ -10,24 +10,13 @@ the server first if it keeps failing: a lock takes one Bluetooth connection at a
 import argparse
 import asyncio
 import logging
-import os
 import pathlib
 import time
 
 from butler.lock import Lock
+from butler.settings import read_settings
 
 NEEDED = ("BUTLER_PROXY_HOST", "BUTLER_LOCK_ADDRESS", "BUTLER_LOCK_KEY", "BUTLER_LOCK_SLOT")
-
-
-def read_settings(path: pathlib.Path) -> dict[str, str]:
-    """KEY=value lines from secrets.env, overridden by the same names in the environment."""
-    values = {}
-    if path.exists():
-        for line in path.read_text().splitlines():
-            key, sep, value = line.partition("=")
-            if sep and not key.lstrip().startswith("#"):
-                values[key.strip()] = value.strip().strip('"')
-    return values | {k: v for k, v in os.environ.items() if k.startswith("BUTLER_")}
 
 
 async def run(s: dict[str, str], unlock: bool) -> None:

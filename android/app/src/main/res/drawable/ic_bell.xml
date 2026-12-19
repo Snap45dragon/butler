@@ -1,0 +1,9 @@
+<!-- The bell from butler/static/icon.svg, white on blue. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <path android:fillColor="#1F5FBF" android:pathData="M0,0h512v512h-512z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M256,128c-50,0 -86,38 -86,92v52c0,22 -10,40 -28,56l-10,9v15h248v-15l-10,-9c-18,-16 -28,-34 -28,-56v-52c0,-54 -36,-92 -86,-92z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M256,104a16,16 0,0 1,16 16v2a16,16 0,0 1,-32 0v-2a16,16 0,0 1,16 -16z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M216,368a40,40 0,0 0,80 0z" />
+</vector>

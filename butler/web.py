@@ -108,14 +108,20 @@ class Server:
         return web.FileResponse(STATIC / name, headers={"Content-Type": OPEN_FILES[name]})
 
     def authed(self, handler: Callable) -> Callable:
-        """Requires the cookie, and for POSTs the X-Butler header: a cross-site
-        page can't add custom headers without a CORS preflight, which is
-        never allowed, so this blocks request forgery."""
+        """Requires the app's `Authorization: Bearer <token>`, or the browser's
+        cookie. Cookie POSTs also need the X-Butler header: a cross-site page
+        can't add custom headers without a CORS preflight, which is never
+        allowed, so this blocks request forgery. A bearer token is never sent
+        by a browser on its own, so it needs no such check."""
 
         async def wrapped(request: web.Request) -> web.StreamResponse:
-            if not self._valid(request.cookies.get(COOKIE)):
+            scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
+            if scheme.lower() == "bearer":
+                if not self._valid(bearer):
+                    raise web.HTTPUnauthorized(text="not signed in")
+            elif not self._valid(request.cookies.get(COOKIE)):
                 raise web.HTTPUnauthorized(text="not signed in")
-            if request.method == "POST" and request.headers.get("X-Butler") != "1":
+            elif request.method == "POST" and request.headers.get("X-Butler") != "1":
                 raise web.HTTPForbidden(text="missing X-Butler header")
             return await handler(request)
 

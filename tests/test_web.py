@@ -118,6 +118,14 @@ async def test_posts_need_the_header(signed_in) -> None:
     assert (await client.post("/api/connect", json={})).status == 403
 
 
+@pytest.mark.parametrize("auth, status", [(f"Bearer {TOKEN}", 200), ("Bearer wrong", 401), (f"Basic {TOKEN}", 401)])
+async def test_apps_use_a_bearer_token(auth: str, status: int) -> None:
+    client, _ = await client_for()
+    offer = {"offer": {"type": "offer", "sdp": "v=0"}}
+    assert (await client.post("/api/connect", json=offer, headers={"Authorization": auth})).status == status
+    await client.close()
+
+
 async def test_answer_and_unlock(signed_in) -> None:
     client, calls = signed_in
     page = await connect(client)

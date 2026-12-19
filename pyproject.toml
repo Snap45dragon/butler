@@ -8,7 +8,8 @@ dependencies = [
     "aiortc>=1.17,<2",
     "yalexs-ble>=10,<11",
     "bleak-esphome>=4.1,<5",
-    "cryptography>=44",  # Web Push encryption and signing; also needed by aiortc
+    "cryptography>=44",  # push signing; also needed by aiortc
+    "segno>=1.6,<2",  # the pairing QR code
 ]
 
 [project.optional-dependencies]

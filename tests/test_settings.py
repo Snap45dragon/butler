@@ -2,7 +2,7 @@ import pathlib
 
 import pytest
 
-from butler.try_lock import read_settings
+from butler.settings import read_settings
 
 
 def test_read_settings(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
