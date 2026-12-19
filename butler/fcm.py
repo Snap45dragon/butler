@@ -10,11 +10,13 @@ import aiohttp
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from .push import b64
-
 SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 SEND = "https://fcm.googleapis.com/v1/projects/{}/messages:send"
 TIMEOUT = aiohttp.ClientTimeout(total=10)
+
+
+def b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 class Refused(Exception):

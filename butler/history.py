@@ -7,7 +7,7 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .phones import _write
+from .files import write_private
 
 log = logging.getLogger("butler.history")
 KEEP = 300
@@ -26,7 +26,7 @@ class History:
     def add(self, kind: str, **fields: object) -> None:
         self.events = [*self.events, {"type": kind, "time": datetime.now(UTC).isoformat(), **fields}][-self.keep :]
         try:
-            _write(self.file, json.dumps(self.events, indent=1).encode())
+            write_private(self.file, json.dumps(self.events, indent=1).encode())
         except OSError as e:  # the doorbell matters more than its history
             log.error("saving the history failed: %r", e)
 

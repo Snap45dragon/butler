@@ -10,7 +10,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$root/bin/deploy
 
-rm -rf "$out"
+rm -rf "$out" build  # stale build/ output would ship deleted modules
 mkdir -p "$out"
 cd "$root"
 python3 -m pip wheel --quiet --no-deps --wheel-dir "$out" .

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -21,6 +23,14 @@ val firebase: Map<String, String> = file("google-services.json").takeIf { it.exi
     )
 } ?: emptyMap()
 
+// The release signing key stays outside the repo: a properties file (storeFile,
+// storePassword, keyAlias, keyPassword) at $BUTLER_SIGNING, by default
+// ~/.config/butler/signing.properties. Without it the release build is unsigned.
+val releaseKey = Properties().also { props ->
+    val f = file(System.getenv("BUTLER_SIGNING") ?: "${System.getProperty("user.home")}/.config/butler/signing.properties")
+    if (f.exists()) f.inputStream().use { props.load(it) }
+}
+
 android {
     namespace = "io.github.snap45dragon.butler"
     compileSdk {
@@ -33,10 +43,26 @@ android {
         // 36, not 37: an app targeting 37 needs the ACCESS_LOCAL_NETWORK runtime permission
         // to reach butler on the home network; without it connections time out.
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
             buildConfigField("String", "FIREBASE_$key", "\"${firebase[key].orEmpty()}\"")
+        }
+    }
+    signingConfigs {
+        if (releaseKey.isNotEmpty()) create("release") {
+            storeFile = file(releaseKey.getProperty("storeFile"))
+            storePassword = releaseKey.getProperty("storePassword")
+            keyAlias = releaseKey.getProperty("keyAlias")
+            keyPassword = releaseKey.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            // Not shrunk: WebRTC and serialization would need keep rules, and the APK is
+            // installed by hand, so its size matters little.
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     buildFeatures {

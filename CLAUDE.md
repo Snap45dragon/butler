@@ -16,7 +16,7 @@ next steps `docs/roadmap.md`, the app plan `docs/mobile-app-plan.md`.
 - Never log or commit secrets. All secrets live in `secrets.env` (git-ignored); see
   `docs/deploy.md`.
 - Keep business logic in Python. Phones use the native Android app (Kotlin, Compose); the
-  web app is being removed (docs/mobile-app-plan.md). Keep the server's API
+  web app was removed (docs/mobile-app-plan.md). Keep the server's API
   platform-neutral (docs/app-protocol.md) so an iPhone app can follow.
 - Keep the door, notifier and unlocker duck-typed (Protocols) so tests can fake them.
 - Unlocking goes through the Yale lock only. Never send the door's `lockNum` or ISAPI door
@@ -32,6 +32,7 @@ next steps `docs/roadmap.md`, the app plan `docs/mobile-app-plan.md`.
 - Lint: `.venv/bin/ruff check . && .venv/bin/ruff format --check .`
 - Package for the server: `deploy/build.sh` (see `docs/deploy.md`)
 - Android app: `cd android && ./gradlew lintDebug testDebugUnitTest assembleDebug` (lint catches calls newer than minSdk) (see `android/README.md`)
+- Signed APK for the phones: `android/build.sh` (key outside the repo; `docs/install-android.md`)
 
 ## Dependencies (verified 2026-12-12)
 

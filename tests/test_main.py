@@ -12,6 +12,21 @@ from butler.__main__ import Certificate, parse_args
 DOOR = ["--door", "192.0.2.10:5065", "--local-ip", "192.0.2.20"]
 
 
+@pytest.fixture(autouse=True)
+def token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BUTLER_WEB_TOKEN", "t" * 32)
+
+
+@pytest.mark.parametrize("value", [None, "short"])
+def test_the_pairing_token_is_needed(value: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    if value is None:
+        monkeypatch.delenv("BUTLER_WEB_TOKEN")
+    else:
+        monkeypatch.setenv("BUTLER_WEB_TOKEN", value)
+    with pytest.raises(SystemExit):
+        parse_args(DOOR)
+
+
 @pytest.mark.parametrize(
     "argv",
     [

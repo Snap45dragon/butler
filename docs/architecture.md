@@ -1,13 +1,13 @@
 # Architecture
 
 butler is one Python (asyncio) process. It registers with the door station as its four
-indoor stations, rings every open call page, bridges the answered call to that page over
-WebRTC, and opens the Yale lock over Bluetooth. Why calls go through SIP media and not
+indoor stations, rings the paired Android apps through Firebase, bridges the answered call
+to that phone over WebRTC, and opens the Yale lock over Bluetooth. Why calls go through SIP media and not
 go2rtc or ISAPI: [decisions/0001-call-audio-path.md](decisions/0001-call-audio-path.md).
 How the door behaves on the wire: [kv8413-findings.md](kv8413-findings.md).
 
 ```
-door station ──SIP + RTP──▶ door ──events, media──▶ calls ◀──▶ web ◀──HTTPS──▶ call page (PWA)
+door station ──SIP + RTP──▶ door ──events, media──▶ calls ◀──▶ web ◀──HTTPS──▶ Android app
                                                       │          │
                                                       └── bridge (WebRTC, one session per phone) ◀──UDP──┘
 Yale lock ◀──Bluetooth── ESPHome proxy ◀──TCP 6053── lock ◀── web (Unlock)
@@ -19,10 +19,11 @@ Yale lock ◀──Bluetooth── ESPHome proxy ◀──TCP 6053── lock �
 | `butler/door.py` | Everything KV8413-specific on asyncio UDP: registers the four button identities (no password), rings, answers (`200 OK` retransmitted until ACK), hangs up with a BYE sent directly to the door's `:5060`, carries RTP (door IP only, answered calls only) |
 | `butler/doors.py` | Which doors there are, from the settings: door n's station, name, lock and proxy (`BUTLER_DOOR_2`, …) |
 | `butler/calls.py` | One call per door: ringing → answered → ended. First answer wins; door media goes to whoever answered. Each door station has its own `Door`, `Calls` and lock, and its own ports |
-| `butler/bridge.py` | WebRTC session per page (aiortc). The door's PCMU and H.264 are handed over as encoded packets, without transcoding; the microphone is regrouped into 40 ms PCMU frames for the door |
-| `butler/web.py` | aiohttp: the call page (`static/`, plain JS, no build step), token → cookie sign-in, Server-Sent Events for call state, the answer / hang-up / unlock API. The installable-app files (manifest, icons, `sw.js`, the offline page) are served without sign-in: they hold no secrets and browsers fetch the manifest without cookies |
-| `butler/push.py` | Web Push without Firebase: RFC 8291 message encryption and RFC 8292 VAPID signing on `cryptography`, sent with aiohttp |
-| `butler/phones.py` | The phones that get alerts: the VAPID key and subscriptions in `--data` (0600 files, atomic writes), validation of what pages send, parallel sending that drops phones the push service forgot |
+| `butler/bridge.py` | WebRTC session per connected app (aiortc). The door's PCMU and H.264 are handed over as encoded packets, without transcoding; the microphone is regrouped into 40 ms PCMU frames for the door |
+| `butler/web.py` | aiohttp: the apps' JSON API ([app-protocol.md](app-protocol.md)) behind the bearer token: Server-Sent Events for call state, connect / answer / hang-up / unlock, history, and registering phones to ring |
+| `butler/ringer.py`, `butler/fcm.py` | The phones that ring (push tokens in `--data`, 0600) and the ring / answered / missed messages, sent through Firebase Cloud Messaging's HTTP v1 API without the Firebase SDK |
+| `butler/history.py` | Each call's outcome and each unlock, for the apps' History |
+| `butler/pair.py` | Prints the pairing QR code (`butler://pair?host=…&token=…`) |
 | `butler/lock.py` | The Yale lock via `yalexs-ble`'s `Lock` (connected while a call rings or is answered, disconnected after unlocking or the call ends) through the ESPHome Bluetooth proxy (`bleak-esphome` + `habluetooth`, whose bleak client wrappers route connections through the proxy), as Home Assistant does |
 | `butler/try_lock.py` | Tries a proxy, key and lock from a computer, without butler (`python -m butler.try_lock [--door 2]`) |
 | `butler/__main__.py` | Options (flags or environment), TLS certificate reload, wiring |
@@ -56,18 +57,17 @@ The door, notifier and unlocker are duck-typed (Protocols) so tests can fake the
   `call media from the door: ... video N (M lost ...)`; losses there happened between
   the door and butler, so run butler on a wired connection. Lowering the door's
   **I-frame interval** (web UI: Video/Audio → Video) from 50 to 25 halves the worst
-  freeze, at some cost in bitrate. The page logs its own PLI/NACK counts for the
-  browser side.
+  freeze, at some cost in bitrate. The phone's own losses don't show in butler's log.
 
 ## Security rules
 
 - Door media is accepted only from the door's IP and only during an answered call. The
   microphone is only ever sent to the door's IP.
-- One shared web token (`BUTLER_WEB_TOKEN`, or generated and printed at start). It also
-  allows unlocking, so the link stays private; changing the token revokes every copy.
-  Per-phone tokens come when there is a reason (for example, remote access).
-- HTTPS with a real certificate for anything beyond `localhost`: the microphone, service
-  workers and installing the page all need it.
+- One shared token (`BUTLER_WEB_TOKEN`), handed to each app in the pairing QR code and
+  sent as `Authorization: Bearer`; there is no browser sign-in. It also allows unlocking;
+  changing it unpairs every phone. Per-phone tokens come when there is a reason (for
+  example, remote access).
+- HTTPS with a real certificate: the app connects only to `https://<BUTLER_HOST>`.
 - Secrets come from the environment or 0600 files, never from git, flags or logs. On the
   server they all come from one `secrets.env` ([deploy.md](deploy.md)).
 - Never send the door's `lockNum` or ISAPI door commands. The only unlock path is the

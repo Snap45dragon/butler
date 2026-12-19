@@ -92,7 +92,7 @@ data class Sdp(val type: String, val sdp: String)
 data class Connected(
     val clientId: String,
     val handle: String,
-    val unlock: Boolean,
+    val unlock: Boolean = false, // door "1"'s, from servers before doors[]
     val answer: Sdp,
     val doors: List<DoorInfo> = emptyList(), // empty from butlers before multi-door
 ) {

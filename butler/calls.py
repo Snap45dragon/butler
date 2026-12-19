@@ -154,7 +154,7 @@ class Calls:
         if self.peer:
             self.peer.send_video(pkt)
 
-    # the call page
+    # the apps
 
     async def answer(self, client: str, peer: Peer, name: str = "") -> None:
         if self.state["status"] == "answered" or self.answering:

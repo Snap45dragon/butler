@@ -23,7 +23,7 @@ between calls: a connected lock stops advertising, the Yale app can't reach it o
 Bluetooth, and it uses more battery. An Unlock with no connection (say, a second press
 after the first unlock) connects first.
 
-While a call is on, the call page shows a line with the lock's state: `connecting…`,
+While a call is on, the app shows a line with the lock's state: `connecting…`,
 then e.g. `locked, door closed` (from the lock's own notifications and the 20 s status
 read), `can't reach it, retrying…`, `unlocking…` and `unlocked`. It disappears when the
 call ends.

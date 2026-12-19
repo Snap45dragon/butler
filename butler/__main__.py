@@ -3,7 +3,7 @@ unlocks the Yale locks.
 
     python -m butler --door <door-ip>:5065 --local-ip <this-machine-lan-ip>
 
-Then open the link it prints. Settings can also come from the environment
+Then pair each phone's app: python -m butler.pair. Settings can also come from the environment
 (see deploy/secrets.env.example); secrets only ever do. More doors, and the locks,
 come from the environment only (butler/doors.py).
 """
@@ -14,7 +14,6 @@ import contextlib
 import ipaddress
 import logging
 import os
-import secrets
 import signal
 import ssl
 from pathlib import Path
@@ -27,7 +26,6 @@ from .calls import Calls
 from .door import Door
 from .fcm import Fcm
 from .history import History
-from .phones import Phones
 from .ringer import Ringer
 from .web import Server
 
@@ -42,11 +40,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--local-ip", default=env("BUTLER_LOCAL_IP"), help="this machine's LAN IP")
     p.add_argument("--media-port", type=int, default=40000, help="RTP port for audio; video uses the port 2 above")
     p.add_argument("--sip-port", type=int, default=5060, help="the first door's SIP port; door n uses 2(n-1) above")
-    p.add_argument("--listen", default="127.0.0.1:8080", help="address for the call page, host:port")
-    p.add_argument("--host", default=env("BUTLER_HOST"), help="the name in the printed link (the certificate's name)")
+    p.add_argument("--listen", default="127.0.0.1:8080", help="address for the apps' API, host:port")
     p.add_argument("--tls-cert", type=Path, help="HTTPS certificate (PEM, full chain), reloaded when renewed")
     p.add_argument("--tls-key", type=Path, help="the private key for --tls-cert")
-    p.add_argument("--data", type=Path, default=env("BUTLER_DATA"), help="folder for push alert keys and phones")
+    p.add_argument("--data", type=Path, default=env("BUTLER_DATA"), help="folder for ringing phones and history")
     p.add_argument("--trace", action="store_true", help="log every raw SIP message")
     p.add_argument("--debug", action="store_true", help="verbose logging")
     a = p.parse_args(argv)
@@ -60,6 +57,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error(f"--local-ip must be this machine's LAN IP address, got {a.local_ip!r}")
     if bool(a.tls_cert) != bool(a.tls_key):
         p.error("--tls-cert and --tls-key go together")
+    if len(env("BUTLER_WEB_TOKEN") or "") < 16:
+        p.error("set BUTLER_WEB_TOKEN (openssl rand -hex 16): the apps pair with it")
     if env("BUTLER_FCM_ACCOUNT") and not a.data:
         p.error("BUTLER_FCM_ACCOUNT (ringing the app) needs --data for the phones list")
     return a
@@ -138,16 +137,9 @@ async def run(a: argparse.Namespace) -> None:
     # systemd stops services with SIGTERM: end calls and un-register first.
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     token = env("BUTLER_WEB_TOKEN")
-    shown = "$BUTLER_WEB_TOKEN"  # a token from the environment stays out of the log
-    if not token:
-        token = shown = secrets.token_hex(16)
-        log.info("no BUTLER_WEB_TOKEN set; the link changes on every start")
 
     sites = [make_door(a, n, d) for n, d in enumerate(a.doors)]
-    http = aiohttp.ClientSession()  # for push services
-    phones = Phones(a.data, http) if a.data else None
-    if not phones:
-        log.info("no --data folder; doorbell alerts on phones are off")
+    http = aiohttp.ClientSession()  # for Firebase
     ringer = (
         Ringer(a.data, {"fcm": Fcm.from_env(http, env("BUTLER_FCM_ACCOUNT"))}) if env("BUTLER_FCM_ACCOUNT") else None
     )
@@ -156,19 +148,14 @@ async def run(a: argparse.Namespace) -> None:
     history = History(a.data) if a.data else None
     for c in sites:
         c.history = history
-    server = Server(sites, token, phones=phones, ringer=ringer, history=history)
+    server = Server(sites, token, ringer=ringer, history=history)
     cert = Certificate(a.tls_cert, a.tls_key) if a.tls_cert else None
 
-    runner = web.AppRunner(server.app, handler_cancellation=False, access_log=None)  # URLs can hold the token
+    runner = web.AppRunner(server.app, handler_cancellation=False, access_log=None)
     await runner.setup()
     host, _, port = a.listen.rpartition(":")
     await web.TCPSite(runner, host or None, int(port), ssl_context=cert and cert.context).start()
-    scheme = "https" if cert else "http"
-    default = {"https": "443", "http": "80"}[scheme]
-    link_host = a.host or (host if host not in ("", "0.0.0.0", "::") else a.local_ip)
-    log.info(
-        "open this link to use butler: %s://%s%s/?t=%s", scheme, link_host, "" if port == default else ":" + port, shown
-    )
+    log.info("serving the apps on %s; pair phones with python -m butler.pair", a.listen)
     if not cert and host not in ("127.0.0.1", "localhost"):
         log.warning("serving plain HTTP on the network: phones won't allow the microphone; use --tls-cert")
 

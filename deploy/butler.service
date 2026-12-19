@@ -11,7 +11,7 @@ Group=butler
 EnvironmentFile=/etc/butler/secrets.env
 # The door, LAN address, hostname, token and lock come from the environment file.
 ExecStart=/opt/butler/bin/butler --listen :443 --tls-cert /etc/butler/tls/cert.pem --tls-key /etc/butler/tls/key.pem --data /var/lib/butler
-# The push alert key and the phones list (/var/lib/butler, owner-only).
+# The ringing phones and the history (/var/lib/butler, owner-only).
 StateDirectory=butler
 StateDirectoryMode=0700
 Restart=on-failure
@@ -31,7 +31,7 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-# UDP and TCP for SIP, RTP, WebRTC, the web page and the Bluetooth proxy;
+# UDP and TCP for SIP, RTP, WebRTC, the apps' API and the Bluetooth proxy;
 # netlink to list network interfaces for WebRTC.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes

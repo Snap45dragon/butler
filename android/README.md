@@ -17,6 +17,38 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
 ./gradlew lintDebug testDebugUnitTest assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## Release build (for the family's phones)
+
+`build.sh` makes `android/butler.apk`, signed with the release key. Make the key once and
+keep it, with its password, in your password manager and outside the repo: a phone only
+accepts an update signed with the same key, so losing it means uninstalling and pairing
+every phone again.
+
+```bash
+mkdir -p ~/.config/butler && keytool -genkeypair -keystore ~/.config/butler/release.jks -alias butler -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Butler"
+```
+
+keytool asks for a password. Then write `~/.config/butler/signing.properties` (mode 600;
+another path can be given in `BUTLER_SIGNING`):
+
+```properties
+storeFile=/Users/<you>/.config/butler/release.jks
+storePassword=<the password>
+keyAlias=butler
+keyPassword=<the password>
+```
+
+```bash
+android/build.sh
+```
+
+It runs lint and the tests, then prints the version and the APK's checksum. Raise
+`versionCode` and `versionName` in `app/build.gradle.kts` for each release. A phone with
+the debug build (signed with the debug key) must uninstall it before installing this
+one. Installing on phones: [../docs/install-android.md](../docs/install-android.md).
+
+## Ringing
+
 For ringing, put the Firebase project's `google-services.json` in `app/` first
 ([../docs/deploy.md](../docs/deploy.md), "Ringing the Android app"). The build reads it
 into `BuildConfig` itself (no Google services plugin); without it the app builds and

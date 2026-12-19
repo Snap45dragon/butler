@@ -8,8 +8,8 @@ Assistant or go2rtc.
 
 ## Phase 1: doorbell on the LAN — built, door-tested
 
-- butler registers, rings every open call page, answers from any page, two-way audio and
-  video, hangs up from the page or the door, and shows missed calls.
+- butler registers, rings every open call page (the web app of the time), answers from
+  any page, two-way audio and video, hangs up from the page or the door, and shows missed calls.
 - **2026-11-07 at the real door:** two devices rang, one answered, two-way talk and smooth
   video (after dropping duplicate packets).
 - **Still to confirm at the door:** hang-up from the door, the missed-call notice, and the
@@ -19,8 +19,8 @@ Assistant or go2rtc.
 
 Plan: [mobile-app-plan.md](mobile-app-plan.md). Phones use a native Android app (Kotlin)
 that rings like a WhatsApp call; the iPhone may follow. The installable web app with Web
-Push (commits 36dec2d and 3c6005e, [web-push-plan.md](web-push-plan.md)) is replaced:
-a web notification can't ring like a call.
+Push (commits 36dec2d and 3c6005e, [web-push-plan.md](web-push-plan.md)) was removed in
+M4: a web notification can't ring like a call.
 
 - **Done:** HTTPS with `--tls-cert`/`--tls-key` and hot reload; the Proxmox deployment
   with certbot DNS-01 through Cloudflare ([deploy.md](deploy.md)).
@@ -39,7 +39,11 @@ a web notification can't ring like a call.
   own lock and Bluetooth proxy; the app shows which door is calling, unlocks each, and
   each phone picks which doors and buttons ring it. `BUTLER_BUTTONS` names the buttons
   (one per floor), so the app says whom the visitor wants: "Basement · First floor". The second station isn't on the network yet.
-- **Next:** connect the second door station and its proxy, try it, then M4.
+- **Built (M4):** the web app and Web Push are gone; the server is the apps' API only.
+  `android/build.sh` makes the signed APK; [install-android.md](install-android.md) is
+  the setup guide for each phone.
+- **Next:** install the signed app on every family phone; connect the second door
+  station and its proxy, and try it.
 - **Done when:** at the door, two or three locked phones ring like a call within ~5 s,
   one answers, and the others show who answered.
 
@@ -51,7 +55,7 @@ a web notification can't ring like a call.
   extracted again.
 - **To decide:** allow unlock only during a call or shortly after; a stored audit of
   unlocks.
-- **Done when:** unlock from the call page works in under ~5 s and fails safely.
+- **Done when:** unlock from the app works in under ~5 s and fails safely.
 
 ## Phase 4: remote access and hardening
 

@@ -27,13 +27,13 @@ unlock it.
 butler can answer several door stations (e.g. ground floor and basement), each with its
 own lock. Each has an `id` (`"1"`, `"2"`, …; stable) and a `name` (e.g. `Basement`);
 `/api/connect` lists them. Requests name a door with `"door": "<id>"`; without it they're
-for door `"1"`, as the old web page sends.
+for door `"1"`.
 
 ## Call state: `GET /api/events?doors=all`
 
 Server-Sent Events. Each `data:` line is one door's full state as JSON; a `: keep-alive`
-comment comes every 25 s. The first events are each door's current state. Without
-`?doors=all` only door `"1"`'s states come (the web page).
+comment comes every 25 s. The first events are each door's current state. Every stream
+carries every door (`?doors=all` is accepted from older apps and changes nothing).
 
 | Field | When | Meaning |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ comment comes every 25 s. The first events are each door's current state. Withou
    answers with `{"clientId", "handle", "unlock": bool, "doors": [{"id", "name", "unlock":
    bool, "buttons": n, "buttonNames": [...]}], "answer": {"type": "answer", "sdp"}}` (`unlock` alone is door
    `"1"`'s; `buttons` is how many call buttons the door has, `buttonNames` what each is for, button
-   1 first). `clientId` is secret and proves this connection's later requests; `handle`
+   1 first). Top-level `unlock` is door `"1"`'s, kept for apps before 0.3.0. `clientId` is secret and proves this connection's later requests; `handle`
    is public (it shows up as `answeredBy`). Connect while idle, so answering is instant.
    At most 8 connections; `503` beyond.
 2. `POST /api/answer {"clientId", "door"}`: `204` answered. `409` if nobody is ringing

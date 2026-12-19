@@ -27,7 +27,7 @@ The template, with a comment on every line, is
 | `BUTLER_PROXY_HOST` | The Bluetooth proxy's static address | butler, proxy firmware |
 | `PROXY_GATEWAY` | The router, the proxy's gateway and DNS | proxy firmware |
 | `PROXY_NAME`, `PROXY_FRIENDLY_NAME` | The proxy's device name and display name (optional) | proxy firmware |
-| `BUTLER_WEB_TOKEN` | The secret in the call page link | butler |
+| `BUTLER_WEB_TOKEN` | The secret the apps pair with (in the pairing QR code) | butler |
 | `CLOUDFLARE_API_TOKEN` | certbot's DNS token ([deploy.md](deploy.md), step 3) | certbot only |
 | `BUTLER_PROXY_KEY` | The proxy's API encryption key | butler, proxy firmware |
 | `PROXY_OTA_PASSWORD` | The proxy's firmware-update password | proxy firmware |
@@ -73,7 +73,7 @@ Edit `secrets.env`, then:
 | `BUTLER_PROXY_HOST`, `PROXY_GATEWAY`, `BUTLER_PROXY_KEY` or `PROXY_OTA_PASSWORD` | `deploy/esphome/flash.sh`, then `push-secrets.sh` |
 
 - **Lock out every phone:** set a new `BUTLER_WEB_TOKEN` (`openssl rand -hex 16`) and push.
-  Phones need the new link.
+  Every phone must pair again.
 - **New proxy key:** flash over the network as usual, then push so butler gets it too.
 - **New OTA password:** the running proxy only accepts the old one, so flash this change
   over USB.
@@ -85,9 +85,9 @@ Edit `secrets.env`, then:
 ## Keeping it safe
 
 - Keep a copy of `secrets.env` in your password manager. It's the only original: the
-  proxy's key can't be read back from the device, and the web token is in every phone's
-  link.
+  proxy's key can't be read back from the device, and the web token is in every paired
+  phone.
 - Don't paste values into chats, issues or commands with the value inline; edit the file.
 - If the file is lost: run `new-secrets.sh` again, fill it in, push, and reflash the proxy
-  over USB. Phones need the new link, and the lock values come from Yale again
+  over USB. Phones must pair again, and the lock values come from Yale again
   ([yale-lock.md](yale-lock.md)).

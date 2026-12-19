@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from .phones import _write
+from .files import write_private
 
 log = logging.getLogger("butler.ringer")
 MAX_PHONES = 20
@@ -73,7 +73,7 @@ class Ringer:
         self.phones: list[dict] = json.loads(self.file.read_text()) if self.file.exists() else []
 
     def _save(self) -> None:
-        _write(self.file, json.dumps(self.phones, indent=1).encode())
+        write_private(self.file, json.dumps(self.phones, indent=1).encode())
 
     def add(self, kind: object, token: object, name: object) -> None:
         kind, token, name = check(kind, token, name, self.senders)

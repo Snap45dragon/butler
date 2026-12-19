@@ -84,7 +84,7 @@ a missed visitor.
 | M1 | Server: QR pairing, the token header for apps, [app-protocol.md](app-protocol.md). The web page keeps working | Tests |
 | M2 | Android: pairing, and the native call screen while the app is open (answer, talk, video, unlock, lock line) | A real door call answered in the app |
 | M3 | Firebase and ringing: `fcm.py`, phone registration, the call-style notification, Answer and Decline, stopping on `answered` and `missed` | At the door: two locked phones ring like a call, one answers, the other stops |
-| M4 | Remove the web app and Web Push; signed APK build; install and setup guide | Installed on every family phone |
+| M4 | Remove the web app and Web Push; signed APK build; install and setup guide (built 2026-12-19: `android/build.sh`, [install-android.md](install-android.md)) | Installed on every family phone |
 | Later | Android's Telecom integration (Bluetooth headsets and cars see a call); the iPhone app (CallKit, PushKit through APNs, a paid Apple developer account) | — |
 
 ## 5. Libraries (checked 2026-12-19)

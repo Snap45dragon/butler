@@ -41,7 +41,7 @@ Where things live on the server:
 | `/etc/butler/cloudflare.ini` | root, 600 | The Cloudflare token (written by `apply-secrets`). Only certbot reads it; butler can't |
 | `/etc/butler/tls/` | root:butler | `cert.pem` (644) and `key.pem` (640) |
 | `/etc/letsencrypt/` | root | certbot's account, certificates and renewal settings |
-| `/var/lib/butler/` | butler, 700 | Doorbell alerts: `vapid.pem` (butler's push key) and `phones.json` (each phone's push address and name), both 600. Made by systemd. Deleting `vapid.pem` means every phone must turn alerts on again |
+| `/var/lib/butler/` | butler, 700 | The ringing phones (`apps.json`, each app's push token and name) and `history.json`, both 600. Made by systemd. `vapid.pem` and `phones.json` there are left over from the removed web app and can be deleted |
 
 **Every address and secret lives in one file, `secrets.env` at the top of the butler
 folder on your computer** (git-ignored), so none of them are in the repository. The server's
@@ -63,7 +63,7 @@ Then in the router, **reserve the container's address** (a DHCP reservation).
 Everything below calls it `<server-ip>`.
 
 If the Proxmox firewall is on for this container, allow from the LAN:
-- TCP 443: the call page.
+- TCP 443: the apps.
 - UDP 5060 and 40000–40003: the door's SIP, audio and video (a second door: 5062 and
   40010–40013).
 - UDP from any port: WebRTC to the phones.
@@ -179,19 +179,12 @@ journalctl -u butler -f
 ```
 
 Look for:
-- `open this link to use butler: https://butler.example.com/?t=$BUTLER_WEB_TOKEN`.
+- `serving the apps on :443; pair phones with python -m butler.pair`.
 - The four button registrations.
 - `Bluetooth proxy connected`, if the lock is set up.
-  - The token isn't written to the log. It's `BUTLER_WEB_TOKEN` in `secrets.env`.
 
-On each phone, on home Wi-Fi, open `https://butler.example.com/?t=<token>`. There
-should be no certificate warning. Then press a doorbell button.
-
-To set up a phone for alerts:
-1. Tap **Install Butler on this phone**, or Chrome's menu → *Install app*.
-2. Open Butler from the home screen.
-3. Tap **Turn on doorbell alerts**. Give the phone a name, which others see as "Answered by …", and allow notifications.
-4. A test alert arrives within seconds; lock the phone and tap **Send a test alert** to check it arrives locked too.
+Then set up ringing ([below](#ringing-the-android-app-firebase)) and install the app on
+each phone: [install-android.md](install-android.md).
 
 ## 8. Renewal
 
@@ -281,10 +274,9 @@ certificate, and restarts butler on the new version.
   `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT` must be set in `secrets.env` (then push it);
   butler refuses to start with only some of them.
 - **Unlock fails:** the log says why; see [yale-lock.md](yale-lock.md#troubleshooting).
-- **No "Turn on doorbell alerts" button:** butler runs without `--data` (the service
-  file passes `--data /var/lib/butler`), or the page isn't opened over HTTPS on the
-  certificate's name.
-- **The test alert doesn't arrive:** the log shows `push to <name> (<hash>) refused: HTTP
-  <status>` or `failed`. Butler needs outbound HTTPS to `fcm.googleapis.com`. On the phone, check
-  that notifications for Butler are allowed and that Chrome's battery use is Unrestricted.
+- **The app says ringing is off:** butler runs without `BUTLER_FCM_ACCOUNT` or without
+  `--data` (the service file passes `--data /var/lib/butler`).
+- **A phone doesn't ring:** the log shows `ring to <name> (<hash>) failed: …` for a send
+  that went wrong. Butler needs outbound HTTPS to `oauth2.googleapis.com` and
+  `fcm.googleapis.com`. On the phone, see [install-android.md](install-android.md#if-it-doesnt-ring).
 - **Choppy video:** see [architecture.md](architecture.md#media).

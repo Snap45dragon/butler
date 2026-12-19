@@ -164,7 +164,7 @@ class Lock:
                     if not self.connected:
                         await self._connect()
                         log.info("lock connected, ready to unlock")
-                    # Also the keep-alive, and the state shown on the call page.
+                    # Also the keep-alive, and the state shown in the app.
                     lock, door = await self.yale.lock_status(), await self.yale.door_status()
                 if self.status and self.status["status"] != "unlocking":
                     self._update(status="connected", lock=lock.name, door=door.name)
