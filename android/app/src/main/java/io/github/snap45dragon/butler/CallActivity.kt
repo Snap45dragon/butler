@@ -16,6 +16,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,7 +143,7 @@ private fun CallScreen(screen: Screen, door: Door, unlock: () -> Unit, decline: 
     val at = screen.call?.door.orEmpty()
     val unlocked = screen.unlock(at) == Unlock.DONE
     Column(
-        Modifier.fillMaxSize().background(Brush.background).safeDrawingPadding().padding(vertical = 24.dp),
+        Modifier.fillMaxSize().background(Backdrop.brush).safeDrawingPadding().padding(vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text((screen.call?.doorName ?: "Front door").uppercase(), style = Caption, color = Brand.Muted)
@@ -179,34 +184,34 @@ private fun CallScreen(screen: Screen, door: Door, unlock: () -> Unit, decline: 
         }
         Spacer(Modifier.height(16.dp))
 
-        val buttons = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        val rows = Modifier.fillMaxWidth().padding(horizontal = 64.dp)
         when {
-            v.ringing -> Row(buttons, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Pill(R.drawable.sym_call_end, "Decline", Brand.Decline, Modifier.weight(1f), onClick = decline)
-                Pill(R.drawable.sym_call, "Answer", Brand.Answer, Modifier.weight(1f), enabled = !screen.busy) {
-                    door.answer(screen.call?.door)
-                }
+            v.ringing -> Row(rows, horizontalArrangement = Arrangement.SpaceBetween) {
+                Action(R.drawable.sym_call_end, "Decline", Brand.Decline, onClick = decline)
+                Action(R.drawable.sym_call, "Answer", Brand.Answer, enabled = !screen.busy) { door.answer(screen.call?.door) }
             }
-            v.talking -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Toggle(if (screen.muted) R.drawable.sym_mic_off else R.drawable.sym_mic, if (screen.muted) "Unmute" else "Mute", screen.muted) {
+            v.talking -> Column(Modifier.fillMaxWidth()) {
+                // Sound settings above, small and quiet; the two that finish the visit below.
+                Row(rows, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Control(if (screen.muted) R.drawable.sym_mic_off else R.drawable.sym_mic, "Mute", screen.muted) {
                         door.mute(!screen.muted)
                     }
-                    Toggle(R.drawable.sym_volume_up, if (screen.loud) "Speaker" else "Earpiece", screen.loud) { door.loud(!screen.loud) }
+                    Control(R.drawable.sym_volume_up, if (screen.loud) "Speaker" else "Earpiece", screen.loud) { door.loud(!screen.loud) }
                 }
-                Spacer(Modifier.height(20.dp))
-                Row(buttons, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Spacer(Modifier.height(28.dp))
+                Row(rows, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (screen.doorList.any { it.id == at && it.unlock }) {
                         val state = screen.unlock(at)
                         val (color, label, icon) = unlockLook(state, enabled = true)
-                        Pill(
+                        Action(
                             icon, if (state == Unlock.IDLE) "Unlock" else label,
-                            if (state == Unlock.IDLE) Brand.Brass else color, Modifier.weight(1f),
-                            enabled = state != Unlock.WORKING, working = state == Unlock.WORKING,
-                            onClick = unlock,
+                            if (state == Unlock.IDLE) Brand.Answer else color,
+                            enabled = state != Unlock.WORKING, working = state == Unlock.WORKING, onClick = unlock,
                         )
+                    } else {
+                        Spacer(Modifier.width(ACTION_COLUMN))
                     }
-                    Pill(R.drawable.sym_call_end, "End call", Brand.Decline, Modifier.weight(1f), enabled = !screen.busy, onClick = door::hangup)
+                    Action(R.drawable.sym_call_end, "End call", Brand.Decline, enabled = !screen.busy, onClick = door::hangup)
                 }
             }
             else -> TextButton(onClick = close) { Text("Close", color = Color.White) }
@@ -214,33 +219,54 @@ private fun CallScreen(screen: Screen, door: Door, unlock: () -> Unit, decline: 
     }
 }
 
-/** A big, easy-to-hit action button: Answer, Decline, Unlock, End call. */
+private val ACTION_COLUMN = 104.dp
+
+/** A quiet round toggle for the sound: glassy when off, white when on. */
 @Composable
-private fun Pill(
+private fun Control(@DrawableRes icon: Int, label: String, on: Boolean, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(ACTION_COLUMN)) {
+        Box(
+            Modifier.size(56.dp).clip(CircleShape)
+                .background(if (on) Color.White else Color.White.copy(alpha = 0.08f))
+                .border(1.dp, Color.White.copy(alpha = if (on) 0f else 0.16f), CircleShape)
+                .toggleable(on, role = Role.Switch, onValueChange = { onClick() }),
+            contentAlignment = Alignment.Center,
+        ) { Sym(icon, tint = if (on) Brand.Night else Color.White, size = 24.dp) }
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = Brand.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+/** A main call action: a lit, softly glowing circle (Answer, Decline, Unlock, End call). */
+@Composable
+private fun Action(
     @DrawableRes icon: Int,
     label: String,
     color: Color,
-    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     working: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier.height(84.dp).clip(RoundedCornerShape(28.dp))
-            .background(if (enabled || working) color else color.copy(alpha = 0.4f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (working) CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
-        else Sym(icon, tint = if (color == Brand.Brass) Brand.Night else Color.White, size = 30.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = if (color == Brand.Brass) Brand.Night else Color.White, style = MaterialTheme.typography.titleLarge)
+    val shown = if (enabled || working) color else color.copy(alpha = 0.45f)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(ACTION_COLUMN)) {
+        Box(
+            Modifier.size(76.dp)
+                .shadow(18.dp, CircleShape, ambientColor = color, spotColor = color)
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(lerp(shown, Color.White, 0.16f), shown)))
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (working) CircularProgressIndicator(Modifier.size(30.dp), color = Color.White, strokeWidth = 2.5.dp)
+            else Sym(icon, tint = Color.White, size = 32.dp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
     }
 }
 
-private object Brush {
-    val background = Color(0xFF07090D)
+private object Backdrop {
+    val brush = Brush.verticalGradient(listOf(Color(0xFF07090D), Color(0xFF111821), Color(0xFF1A2430)))
 }
 
 @Composable
@@ -269,28 +295,3 @@ private fun Pulse(active: Boolean) {
     }
 }
 
-@Composable
-private fun Round(@DrawableRes icon: Int, label: String, color: Color, size: Dp, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(size).clip(CircleShape).background(if (enabled) color else color.copy(alpha = 0.4f))
-                .clickable(enabled = enabled, onClickLabel = label, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { Sym(icon, tint = Color.White, size = size * 0.42f) }
-        Spacer(Modifier.height(8.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun Toggle(@DrawableRes icon: Int, label: String, on: Boolean, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(64.dp).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = 0.12f))
-                .clickable(onClickLabel = label, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { Sym(icon, tint = if (on) Brand.Night else Color.White, size = 28.dp) }
-        Spacer(Modifier.height(8.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
-    }
-}
