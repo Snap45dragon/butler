@@ -18,10 +18,12 @@ import signal
 import ssl
 from pathlib import Path
 
+import aiohttp
 from aiohttp import web
 
 from .calls import Calls
 from .door import Door
+from .phones import Phones
 from .web import Server
 
 log = logging.getLogger("butler")
@@ -41,6 +43,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--host", default=env("BUTLER_HOST"), help="the name in the printed link (the certificate's name)")
     p.add_argument("--tls-cert", type=Path, help="HTTPS certificate (PEM, full chain), reloaded when renewed")
     p.add_argument("--tls-key", type=Path, help="the private key for --tls-cert")
+    p.add_argument("--data", type=Path, default=env("BUTLER_DATA"), help="folder for push alert keys and phones")
     p.add_argument("--trace", action="store_true", help="log every raw SIP message")
     p.add_argument("--debug", action="store_true", help="verbose logging")
     a = p.parse_args(argv)
@@ -128,7 +131,11 @@ async def run(a: argparse.Namespace) -> None:
     lock = calls.lock = make_lock()
     if lock:
         lock.on_status = calls.lock_changed
-    server = Server(calls, token, lock=lock)
+    http = aiohttp.ClientSession()  # for push services
+    phones = Phones(a.data, http) if a.data else None
+    if not phones:
+        log.info("no --data folder; doorbell alerts on phones are off")
+    server = Server(calls, token, lock=lock, phones=phones)
     cert = Certificate(a.tls_cert, a.tls_key) if a.tls_cert else None
 
     runner = web.AppRunner(server.app, handler_cancellation=False, access_log=None)  # URLs can hold the token
@@ -155,6 +162,7 @@ async def run(a: argparse.Namespace) -> None:
         if lock:
             await lock.stop()
         await runner.cleanup()
+        await http.close()
 
 
 def main() -> None:

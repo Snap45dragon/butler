@@ -1,5 +1,5 @@
 """The call page and its API: live call state as Server-Sent Events, the
-WebRTC connection, answer, hang up and unlock."""
+WebRTC connection, answer, hang up, unlock, and turning on push alerts."""
 
 import asyncio
 import hmac
@@ -28,6 +28,7 @@ OPEN_FILES = {
     "offline.html": "text/html",
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
+    "badge-96.png": "image/png",
 }
 MAX_PAGES = 8
 CSP = "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -54,10 +55,12 @@ class Server:
         token: str,
         new_session: Callable[[Callable], Session] = Session,
         lock: object | None = None,
+        phones: object | None = None,
     ) -> None:
         if len(token) < 16:
             raise ValueError("the web token must be at least 16 characters")
         self.calls, self.token, self.new_session, self.lock = call_state, token, new_session, lock
+        self.phones = phones
         self.pages: dict[str, tuple[str, Session]] = {}  # secret page id -> (public handle, session)
         self.pending = 0
         self.watchers: set[asyncio.Task] = set()
@@ -71,6 +74,10 @@ class Server:
                 web.post("/api/answer", self.authed(self.answer)),
                 web.post("/api/hangup", self.authed(self.hangup)),
                 web.post("/api/unlock", self.authed(self.unlock)),
+                web.get("/api/push/key", self.authed(self.push_key)),
+                web.post("/api/push/subscribe", self.authed(self.push_subscribe)),
+                web.post("/api/push/unsubscribe", self.authed(self.push_unsubscribe)),
+                web.post("/api/push/test", self.authed(self.push_test)),
             ]
         )
 
@@ -90,7 +97,10 @@ class Server:
 
     @staticmethod
     def _sign_in(res: web.StreamResponse, token: str, request: web.Request) -> web.StreamResponse:
-        res.set_cookie(COOKIE, token, max_age=COOKIE_AGE, httponly=True, samesite="Strict", secure=request.secure)
+        # Lax, not Strict: Android treats opening the installed app (or a notification)
+        # as arriving from another app and would hold back a Strict cookie. POSTs are
+        # still protected by the X-Butler header, and Lax isn't sent on cross-site POSTs.
+        res.set_cookie(COOKIE, token, max_age=COOKIE_AGE, httponly=True, samesite="Lax", secure=request.secure)
         return res
 
     async def file(self, request: web.Request) -> web.StreamResponse:
@@ -212,6 +222,42 @@ class Server:
         except Exception as e:  # Bluetooth failures come in many types
             log.error("unlock failed: %r", e)
             raise web.HTTPBadGateway(text="the lock did not respond; try again") from e
+        return web.Response(status=204)
+
+    def _phones(self) -> object:
+        if self.phones is None:
+            raise web.HTTPNotFound(text="alerts are not set up (butler needs --data)")
+        return self.phones
+
+    async def push_key(self, request: web.Request) -> web.StreamResponse:
+        return web.json_response({"key": self._phones().vapid.public_key})
+
+    async def push_subscribe(self, request: web.Request) -> web.StreamResponse:
+        phones, body = self._phones(), await self._json(request)
+        try:
+            phones.add(body.get("subscription"), body.get("name"))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from e
+        return web.Response(status=204)
+
+    async def push_unsubscribe(self, request: web.Request) -> web.StreamResponse:
+        self._phones().remove((await self._json(request)).get("endpoint"))
+        return web.Response(status=204)
+
+    async def push_test(self, request: web.Request) -> web.StreamResponse:
+        phones, endpoint = self._phones(), (await self._json(request)).get("endpoint")
+        if not any(p["subscription"]["endpoint"] == endpoint for p in phones.phones):
+            raise web.HTTPNotFound(text="this phone has no alerts turned on")
+        # renotify: replacing a notification that is still showing is otherwise silent
+        message = {
+            "title": "Doorbell alerts are on",
+            "body": "A visitor will show up like this.",
+            "tag": "test",
+            "renotify": True,
+        }
+        status = (await phones.send(message, only=endpoint, urgency="high", ttl=60)).get(endpoint)
+        if status != 201:
+            raise web.HTTPBadGateway(text=f"the push service refused the test alert (status {status})")
         return web.Response(status=204)
 
     @staticmethod

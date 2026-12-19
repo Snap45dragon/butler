@@ -23,7 +23,9 @@ Plan and platform research: [web-push-plan.md](web-push-plan.md).
   with certbot DNS-01 through Cloudflare ([deploy.md](deploy.md)).
 - **Built, phone check to do:** web app shell (manifest, icons, service worker with an
   offline page, the page connects on open, one-tap Answer, install button).
-- **Next:** `butler/push.py` (Web Push with VAPID, no Firebase), then ring / answered / missed
+- **Built, phone check to do:** `butler/push.py` (Web Push with VAPID, no Firebase),
+  the phones list in `--data`, "Turn on doorbell alerts" and a test alert.
+- **Next:** ring / answered / missed
   alerts and a per-phone setup guide.
 - **Done when:** two or three Android phones (locked, browser closed) get the alert within
   ~5 s, one answers from it, and the others show who answered.

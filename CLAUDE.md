@@ -34,6 +34,6 @@ next steps `docs/roadmap.md`.
 ## Dependencies (verified 2026-12-12)
 
 aiohttp 3.14 (Apache-2.0), aiortc 1.17 (BSD-3, with PyAV/FFmpeg), yalexs-ble 10.0
-(Apache-2.0), bleak-esphome 4.1 (MIT), habluetooth 7.3 (Apache-2.0), aioesphomeapi 46
+(Apache-2.0), bleak-esphome 4.1 (MIT), habluetooth 7.3 (Apache-2.0), cryptography 51 (Apache-2.0 or BSD-3), aioesphomeapi 46
 (MIT). Server: Debian 13 with certbot and certbot-dns-cloudflare 4.0.0 (Apache-2.0).
 Proxy: ESPHome 2026.11.

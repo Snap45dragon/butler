@@ -41,6 +41,7 @@ Where things live on the server:
 | `/etc/butler/cloudflare.ini` | root, 600 | The Cloudflare token (written by `apply-secrets`). Only certbot reads it; butler can't |
 | `/etc/butler/tls/` | root:butler | `cert.pem` (644) and `key.pem` (640) |
 | `/etc/letsencrypt/` | root | certbot's account, certificates and renewal settings |
+| `/var/lib/butler/` | butler, 700 | Doorbell alerts: `vapid.pem` (butler's push key) and `phones.json` (each phone's push address and name), both 600. Made by systemd. Deleting `vapid.pem` means every phone must turn alerts on again |
 
 **Every address and secret lives in one file, `secrets.env` at the top of the butler
 folder on your computer** (git-ignored), so none of them are in the repository. The server's
@@ -185,6 +186,12 @@ Look for:
 On each phone, on home Wi-Fi, open `https://butler.example.com/?t=<token>`. There
 should be no certificate warning. Then press a doorbell button.
 
+To set up a phone for alerts:
+1. Tap **Install Butler on this phone**, or Chrome's menu → *Install app*.
+2. Open Butler from the home screen.
+3. Tap **Turn on doorbell alerts**. Give the phone a name, which others see as "Answered by …", and allow notifications.
+4. A test alert arrives within seconds; lock the phone and tap **Send a test alert** to check it arrives locked too.
+
 ## 8. Renewal
 
 Debian's `certbot.timer` runs `certbot renew` twice a day, at random times. certbot
@@ -235,4 +242,10 @@ certificate, and restarts butler on the new version.
   `BUTLER_LOCK_KEY` and `BUTLER_LOCK_SLOT` must be set in `secrets.env` (then push it);
   butler refuses to start with only some of them.
 - **Unlock fails:** the log says why; see [yale-lock.md](yale-lock.md#troubleshooting).
+- **No "Turn on doorbell alerts" button:** butler runs without `--data` (the service
+  file passes `--data /var/lib/butler`), or the page isn't opened over HTTPS on the
+  certificate's name.
+- **The test alert doesn't arrive:** the log shows `push to <name> (<hash>) refused: HTTP
+  <status>` or `failed`. Butler needs outbound HTTPS to `fcm.googleapis.com`. On the phone, check
+  that notifications for Butler are allowed and that Chrome's battery use is Unrestricted.
 - **Choppy video:** see [architecture.md](architecture.md#media).

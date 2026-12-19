@@ -17,11 +17,16 @@ let audio = null; // AudioContext for the ring tone
 let ringTimer = null;
 let ready = null; // resolves once this page's first connection is made
 let installPrompt = null;
+let pushKey = null; // butler's VAPID public key, when alerts are set up
+const NAME = 'butler-phone-name';
 
 $('answer').addEventListener('click', answer);
 $('hangup').addEventListener('click', () => act('/api/hangup'));
 $('unlock').addEventListener('click', unlock);
 $('install').addEventListener('click', install);
+$('alerts-on').addEventListener('click', () => turnOnAlerts().catch((err) => setNote(err.message)));
+$('alerts-test').addEventListener('click', () => testAlert().catch((err) => setNote(err.message)));
+$('alerts-off').addEventListener('click', () => turnOffAlerts().catch((err) => setNote(err.message)));
 
 function setStatus(text) { $('status').textContent = text; }
 function setNote(text) { $('note').textContent = text; $('note').hidden = !text; }
@@ -279,7 +284,79 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 window.addEventListener('appinstalled', () => { $('install').hidden = true; });
 
+// Doorbell alerts: a push subscription per phone, named so others can see
+// who answered. Shown only when butler has alerts set up (--data).
+async function setupAlerts() {
+  if (!('PushManager' in window)) return;
+  const res = await fetch('api/push/key');
+  if (!res.ok) return;
+  pushKey = (await res.json()).key;
+  const sub = await subscription();
+  const name = localStorage.getItem(NAME);
+  if (sub && name && Notification.permission === 'granted') {
+    await post('api/push/subscribe', { subscription: sub.toJSON(), name }); // in case butler lost its list
+  }
+  showAlerts(Boolean(sub && name && Notification.permission === 'granted'));
+  $('alerts').hidden = false;
+}
+
+// This phone's subscription, unless it was made for an older butler key.
+async function subscription() {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  const key = sub?.options.applicationServerKey;
+  if (!sub || (key && b64(key) === pushKey)) return sub;
+  await sub.unsubscribe();
+  return null;
+}
+
+function b64(buffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function showAlerts(on) {
+  $('alerts-state').textContent = on ? '🔔 Alerts on for ' + localStorage.getItem(NAME) : '';
+  $('alerts-state').hidden = !on;
+  $('alerts-on').hidden = on;
+  $('alerts-test').hidden = !on;
+  $('alerts-off').hidden = !on;
+}
+
+async function turnOnAlerts() {
+  const name = prompt('A name for this phone (others see "Answered by …"):', localStorage.getItem(NAME) || '')?.trim();
+  if (!name) return;
+  if ((await Notification.requestPermission()) !== 'granted') {
+    setNote('Notifications are blocked: allow them for Butler in the phone\'s settings, then try again.');
+    return;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await subscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey }));
+  await post('api/push/subscribe', { subscription: sub.toJSON(), name });
+  localStorage.setItem(NAME, name);
+  showAlerts(true);
+  await testAlert();
+}
+
+async function testAlert() {
+  const sub = await subscription();
+  if (!sub) return showAlerts(false);
+  setNote('Sending a test alert…');
+  await post('api/push/test', { endpoint: sub.endpoint });
+  setNote('Test alert sent. It should show in a few seconds, even with the phone locked.');
+}
+
+async function turnOffAlerts() {
+  const sub = await subscription();
+  if (sub) {
+    await post('api/push/unsubscribe', { endpoint: sub.endpoint });
+    await sub.unsubscribe();
+  }
+  showAlerts(false);
+  setNote('Alerts are off on this phone.');
+}
+
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('service worker:', err));
+  setupAlerts().catch((err) => console.warn('alerts:', err));
 }
 start().catch((err) => fail(err));

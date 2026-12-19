@@ -61,6 +61,7 @@ private; changing the token revokes every copy.
 | `--media-port` | | 40000 | Local RTP port for audio; video uses +2 |
 | `--listen` | | `127.0.0.1:8080` | Call page address |
 | `--tls-cert`, `--tls-key` | | none | HTTPS certificate and key (PEM); a renewal is picked up within 30 s |
+| `--data` | `BUTLER_DATA` | none | Folder for doorbell alerts on phones: butler's push key and the phones list (made owner-only). Without it, alerts are off |
 | `--trace` | | off | Log every raw SIP message |
 | `--debug` | | off | Verbose logging |
 | | `BUTLER_WEB_TOKEN` | random | The secret in the page link |

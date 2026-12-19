@@ -20,6 +20,8 @@ Yale lock ◀──Bluetooth── ESPHome proxy ◀──TCP 6053── lock �
 | `butler/calls.py` | One call at a time: ringing → answered → ended. First answer wins; door media goes to whoever answered |
 | `butler/bridge.py` | WebRTC session per page (aiortc). The door's PCMU and H.264 are handed over as encoded packets, without transcoding; the microphone is regrouped into 40 ms PCMU frames for the door |
 | `butler/web.py` | aiohttp: the call page (`static/`, plain JS, no build step), token → cookie sign-in, Server-Sent Events for call state, the answer / hang-up / unlock API. The installable-app files (manifest, icons, `sw.js`, the offline page) are served without sign-in: they hold no secrets and browsers fetch the manifest without cookies |
+| `butler/push.py` | Web Push without Firebase: RFC 8291 message encryption and RFC 8292 VAPID signing on `cryptography`, sent with aiohttp |
+| `butler/phones.py` | The phones that get alerts: the VAPID key and subscriptions in `--data` (0600 files, atomic writes), validation of what pages send, parallel sending that drops phones the push service forgot |
 | `butler/lock.py` | The Yale lock via `yalexs-ble`'s `Lock` (connected while a call rings or is answered, disconnected after unlocking or the call ends) through the ESPHome Bluetooth proxy (`bleak-esphome` + `habluetooth`, whose bleak client wrappers route connections through the proxy), as Home Assistant does |
 | `butler/try_lock.py` | Tries the proxy, key and lock from a computer, without butler (`python -m butler.try_lock`) |
 | `butler/__main__.py` | Options (flags or environment), TLS certificate reload, wiring |

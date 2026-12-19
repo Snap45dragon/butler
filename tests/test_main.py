@@ -33,6 +33,9 @@ def test_args_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BUTLER_LOCAL_IP", "192.0.2.20")
     a = parse_args([])
     assert (a.door, a.local_ip, a.listen) == ("192.0.2.10:5065", "192.0.2.20", "127.0.0.1:8080")
+    assert a.data is None
+    monkeypatch.setenv("BUTLER_DATA", "/var/lib/butler")
+    assert parse_args([]).data == Path("/var/lib/butler")
 
 
 def test_lock_settings_go_together(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,6 +8,7 @@ dependencies = [
     "aiortc>=1.17,<2",
     "yalexs-ble>=10,<11",
     "bleak-esphome>=4.1,<5",
+    "cryptography>=44",  # Web Push encryption and signing; also needed by aiortc
 ]
 
 [project.optional-dependencies]

@@ -3,8 +3,10 @@ import json
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from test_phones import subscription
 
 from butler.calls import Calls
+from butler.phones import Phones
 from butler.web import Server
 
 TOKEN = "t" * 32
@@ -42,10 +44,10 @@ class FakeDoor:
     def send_audio(self, frame: bytes) -> None: ...
 
 
-async def client_for(lock: object | None = None) -> tuple[TestClient, Calls]:
+async def client_for(lock: object | None = None, phones: object | None = None) -> tuple[TestClient, Calls]:
     calls = Calls()
     calls.door = FakeDoor()
-    client = TestClient(TestServer(Server(calls, TOKEN, FakeSession, lock).app))
+    client = TestClient(TestServer(Server(calls, TOKEN, FakeSession, lock, phones).app))
     await client.start_server()
     return client, calls
 
@@ -55,7 +57,7 @@ async def signed_in():
     client, calls = await client_for(FakeLock())
     res = await client.get(f"/?t={TOKEN}", allow_redirects=False)
     assert res.status == 303 and res.headers["Location"] == "/"
-    assert "HttpOnly" in res.headers["Set-Cookie"] and "SameSite=Strict" in res.headers["Set-Cookie"]
+    assert "HttpOnly" in res.headers["Set-Cookie"] and "SameSite=Lax" in res.headers["Set-Cookie"]
     yield client, calls
     await client.close()
 
@@ -85,6 +87,7 @@ async def test_sign_in() -> None:
         ("/offline.html", "text/html"),
         ("/icon-192.png", "image/png"),
         ("/icon-512.png", "image/png"),
+        ("/badge-96.png", "image/png"),
         ("/app.js", "text/javascript"),
     ],
 )
@@ -155,3 +158,35 @@ async def test_unlock_failures(lock: object, status: int) -> None:
 def test_short_token_is_refused() -> None:
     with pytest.raises(ValueError):
         Server(Calls(), "short")
+
+
+async def test_push_needs_a_data_folder(signed_in) -> None:
+    client, _ = signed_in
+    assert (await client.get("/api/push/key")).status == 404
+
+
+async def test_turning_alerts_on_and_testing(tmp_path) -> None:
+    phones, sent = Phones(tmp_path), []
+
+    async def send(message: dict, only: str | None = None, **options: object) -> dict:
+        sent.append((message, only, options))
+        return {only: 201}
+
+    phones.send = send
+    client, _ = await client_for(phones=phones)
+    await client.get(f"/?t={TOKEN}")
+    assert (await (await client.get("/api/push/key")).json())["key"] == phones.vapid.public_key
+
+    sub = subscription()
+    test = {"endpoint": sub["endpoint"]}
+    assert (await client.post("/api/push/test", json=test, headers=POST)).status == 404
+    bad = await client.post("/api/push/subscribe", json={"subscription": sub, "name": ""}, headers=POST)
+    assert bad.status == 400
+    ok = await client.post("/api/push/subscribe", json={"subscription": sub, "name": "Alex"}, headers=POST)
+    assert ok.status == 204 and phones.phones[0]["name"] == "Alex"
+    assert (await client.post("/api/push/test", json=test, headers=POST)).status == 204
+    assert sent[0][1] == sub["endpoint"] and sent[0][2]["urgency"] == "high"
+    assert sent[0][0]["renotify"] is True  # sounds again even if the last test alert is still showing
+    assert (await client.post("/api/push/unsubscribe", json=test, headers=POST)).status == 204
+    assert phones.phones == []
+    await client.close()
