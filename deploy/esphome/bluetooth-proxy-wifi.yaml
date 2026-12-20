@@ -1,0 +1,66 @@
+# Bluetooth proxy for a Yale lock over Wi-Fi: a 30-pin ESP32 DevKit (ESP32-WROOM-32,
+# e.g. Robocraze's "ESP32 NodeMCU 30 Pin"). Based on esphome/bluetooth-proxies
+# esp32-generic.yaml, with a static address like the Ethernet proxy
+# (bluetooth-proxy.yaml). Butler connects to it on port 6053.
+#
+# Wi-Fi and Bluetooth share one radio, so keep it near the lock and in good Wi-Fi.
+# Its name, address, gateway, Wi-Fi, key and update password come from secrets.env;
+# flash with `flash.sh --wifi` (or `flash.sh 2 --wifi`), which loads it.
+
+esphome:
+  # From PROXY_NAME and PROXY_FRIENDLY_NAME in secrets.env, with these defaults.
+  name: !env_var PROXY_NAME bluetooth-proxy
+  friendly_name: !env_var PROXY_FRIENDLY_NAME Bluetooth Proxy
+  min_version: 2025.11.0
+
+esp32:
+  board: esp32dev
+  variant: esp32
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !env_var PROXY_WIFI_SSID
+  password: !env_var PROXY_WIFI_PASSWORD
+  manual_ip:
+    static_ip: !env_var BUTLER_PROXY_HOST
+    gateway: !env_var PROXY_GATEWAY
+    subnet: 255.255.255.0
+    dns1: !env_var PROXY_GATEWAY
+  # If it can't join the Wi-Fi, it opens its own network (named after the device, with
+  # the update password) so it can be reflashed over the air.
+  ap:
+    password: !env_var PROXY_OTA_PASSWORD
+
+api:
+  encryption:
+    key: !env_var BUTLER_PROXY_KEY
+
+logger:
+
+ota:
+  - platform: esphome
+    id: ota_esphome
+    password: !env_var PROXY_OTA_PASSWORD
+
+# The board's blue LED (GPIO2): blinks while it has no Wi-Fi or no butler connection.
+status_led:
+  pin: GPIO2
+
+# Default scan parameters, so Bluetooth can share the radio with Wi-Fi (as ESPHome's
+# own esp32-generic proxy does).
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+bluetooth_proxy:
+  active: true
+
+button:
+  - platform: safe_mode
+    id: button_safe_mode
+    name: Safe Mode Boot
+
+  - platform: factory_reset
+    id: factory_reset_btn
+    name: Factory reset

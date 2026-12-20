@@ -3,8 +3,10 @@
 # key and update password from secrets.env. Run on your computer with ESPHome installed
 # (or set ESPHOME to its path); the first time over USB, later over the network:
 #
-#   deploy/esphome/flash.sh      # the first door's proxy (BUTLER_PROXY_HOST)
-#   deploy/esphome/flash.sh 2    # the second door's (BUTLER_PROXY_2_HOST, PROXY_2_NAME, …)
+#   deploy/esphome/flash.sh         # the first door's proxy (BUTLER_PROXY_HOST)
+#   deploy/esphome/flash.sh 2       # the second door's (BUTLER_PROXY_2_HOST, PROXY_2_NAME, …)
+#   deploy/esphome/flash.sh --wifi  # an ESP32 DevKit on Wi-Fi (bluetooth-proxy-wifi.yaml)
+#                                   # instead of the Atom PoE on Ethernet; also with 2
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,6 +17,11 @@ case "${1:-}" in
 	shift
 	;;
 esac
+config=bluetooth-proxy.yaml
+if [ "${1:-}" = --wifi ]; then
+	config=bluetooth-proxy-wifi.yaml
+	shift
+fi
 set -a
 . "$here/../../secrets.env"
 if [ -n "$n" ]; then
@@ -26,4 +33,4 @@ if [ -n "$n" ]; then
 	eval "PROXY_FRIENDLY_NAME=\${PROXY_${n}_FRIENDLY_NAME:-Bluetooth Proxy $n}"
 fi
 set +a
-exec "${ESPHOME:-esphome}" run "$here/bluetooth-proxy.yaml" "$@"
+exec "${ESPHOME:-esphome}" run "$here/$config" "$@"

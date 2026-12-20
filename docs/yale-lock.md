@@ -67,6 +67,35 @@ deploy/esphome/flash.sh
 - The encryption key can't be read back from the device. If `secrets.env` is lost,
   generate a new key and reflash over USB.
 
+### On Wi-Fi instead: an ESP32 DevKit
+
+[`deploy/esphome/bluetooth-proxy-wifi.yaml`](../deploy/esphome/bluetooth-proxy-wifi.yaml)
+is the same proxy for a plain 30-pin ESP32 DevKit (ESP32-WROOM-32, e.g. Robocraze's
+"ESP32 NodeMCU 30 Pin"), powered over USB and joining the home Wi-Fi. It's based on
+ESPHome's `esp32-generic.yaml`.
+
+- Put the Wi-Fi name and password in `PROXY_WIFI_SSID` and `PROXY_WIFI_PASSWORD` in
+  `secrets.env`. The address, gateway, key and update password are the same settings as
+  above, so it can replace the Atom: give it that door's `BUTLER_PROXY_HOST`
+  (`BUTLER_PROXY_2_HOST` for the second door).
+- Flash it over USB the first time, then over the network:
+
+  ```bash
+  deploy/esphome/flash.sh --wifi
+  ```
+
+  For the second door: `deploy/esphome/flash.sh 2 --wifi`. On macOS the board's port is
+  `/dev/cu.usbserial-…` or `/dev/cu.SLAB_USBtoUART`; if it doesn't show up, the board's
+  USB chip (CP2102 or CH340) may need its driver. Some boards need the **BOOT** button
+  held while the upload starts.
+- Wi-Fi and Bluetooth share the ESP32's one radio, so scanning stays at ESPHome's
+  defaults. Place it near the lock and where the Wi-Fi is strong: a weak link shows up as
+  slow or failed unlocks.
+- The blue LED blinks while it has no Wi-Fi or butler isn't connected, and stays dark
+  when all is well.
+- If it can't join the Wi-Fi, it opens its own network named after the device, with the
+  update password, so it can still be reflashed.
+
 ## Getting the lock's address, key and slot
 
 The offline key lives in Yale's cloud and is handed to Home Assistant's Yale

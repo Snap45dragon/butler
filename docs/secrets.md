@@ -27,6 +27,7 @@ The template, with a comment on every line, is
 | `BUTLER_PROXY_HOST` | The Bluetooth proxy's static address | butler, proxy firmware |
 | `PROXY_GATEWAY` | The router, the proxy's gateway and DNS | proxy firmware |
 | `PROXY_NAME`, `PROXY_FRIENDLY_NAME` | The proxy's device name and display name (optional) | proxy firmware |
+| `PROXY_WIFI_SSID`, `PROXY_WIFI_PASSWORD` | The home Wi-Fi, for a proxy on Wi-Fi only (`flash.sh --wifi`) | proxy firmware |
 | `BUTLER_WEB_TOKEN` | The secret the apps pair with (in the pairing QR code) | butler |
 | `CLOUDFLARE_API_TOKEN` | certbot's DNS token ([deploy.md](deploy.md), step 3) | certbot only |
 | `BUTLER_PROXY_KEY` | The proxy's API encryption key | butler, proxy firmware |
@@ -34,7 +35,8 @@ The template, with a comment on every line, is
 | `BUTLER_LOCK_ADDRESS`, `BUTLER_LOCK_KEY`, `BUTLER_LOCK_SLOT` | The Yale lock ([yale-lock.md](yale-lock.md)); all three or none | butler |
 
 One `KEY=value` per line, with no spaces or quotes around the value (except a quoted
-`PROXY_FRIENDLY_NAME`, which only the proxy's flash reads).
+`PROXY_FRIENDLY_NAME`, `PROXY_WIFI_SSID` or `PROXY_WIFI_PASSWORD`, which only the proxy's
+flash reads).
 
 ## First time
 
